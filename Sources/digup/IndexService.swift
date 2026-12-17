@@ -1,6 +1,7 @@
 import DigUpKit
 import Foundation
 import WinSDK
+import OpenVINORuntime
 
 /// `digup index-service`: the app's indexing helper, one process per stretch of work.
 ///
@@ -120,6 +121,7 @@ final class IndexService: @unchecked Sendable {
                 emitCounts("waiting", ["for": "model"])
                 break
             }
+            retryPending = false
             if !newFiles.isEmpty {
                 guard run(main, only: newFiles) else { break }
                 newFiles = left(main, of: newFiles)
@@ -127,7 +129,7 @@ final class IndexService: @unchecked Sendable {
             }
             if (try? main.store.pendingCount()) ?? 0 > 0, lock.withLock({ backfillAllowed }) {
                 guard run(main, only: nil) else { break }
-                if lock.withLock({ syncRequested }) { continue }
+                if retryPending || lock.withLock({ syncRequested }) { continue }
             }
             // The code index once the main one has nothing waiting: its own sync (code changes come in a while after
             // they settle), what it just queued at once, the rest under the backfill's rules.
@@ -142,14 +144,14 @@ final class IndexService: @unchecked Sendable {
                 }
                 if (try? code.store.pendingCount()) ?? 0 > 0, lock.withLock({ backfillAllowed }) {
                     guard run(code, only: nil) else { break }
-                    if lock.withLock({ syncRequested || codeSyncRequested }) { continue }
+                    if retryPending || lock.withLock({ syncRequested || codeSyncRequested }) { continue }
                 }
             }
             // Once nothing is waiting: the rest of long PDFs and documents, the same way.
             if lock.withLock({ backfillAllowed }), (try? main.store.pendingCount()) ?? 1 == 0,
                (try? code?.store.pendingCount() ?? 0) ?? 1 == 0, (try? main.store.unfinishedCount().files) ?? 0 > 0 {
                 guard finishLongFiles() else { break }
-                if lock.withLock({ syncRequested || codeSyncRequested }) { continue }
+                if retryPending || lock.withLock({ syncRequested || codeSyncRequested }) { continue }
             }
             if code != nil, lock.withLock({ codeSyncRequested }) { continue }
             pass = [:]   // the pass is over: the next one counts from zero
@@ -170,7 +172,7 @@ final class IndexService: @unchecked Sendable {
     /// New files a run stopped before (a sync or stop came first): kept for the next round. Done: anything still
     /// pending joins the backfill.
     private func left(_ part: Part, of files: Set<Int64>) -> Set<Int64> {
-        let yielded = lock.withLock { syncRequested || stopRequested || (part.code && codeSyncRequested) }
+        let yielded = retryPending || lock.withLock { syncRequested || stopRequested || (part.code && codeSyncRequested) }
         return yielded ? Set((try? part.store.pending(limit: nil, only: files).map(\.id)) ?? []) : []
     }
 
@@ -235,6 +237,28 @@ final class IndexService: @unchecked Sendable {
         }
     }
 
+    private var retryPending = false
+    private var retryDelay = 2
+
+    // A Level Zero reset affects every compiled model in this process.
+    // Keep the queue in SQLite and retry uncommitted batches after a delay.
+    private func recover(_ error: Error) -> Bool {
+        guard error is WorkerError, OpenVINOEmbedder.transient(error),
+              ProcessInfo.processInfo.environment["DIGUP_DEVICE"] != "cpu" else { return false }
+        for part in parts { part.indexer.closeWorker() }
+        model.close()
+        retryPending = true
+        let delay = retryDelay
+        retryDelay = min(60, delay * 2)
+        let note = "NPU unavailable at \(Date()), retry in \(delay)s: \(error)\n"
+        try? FileHandle.standardError.write(contentsOf: Data(note.utf8))
+        for _ in 0..<(delay * 4) {
+            if lock.withLock({ stopRequested }) { break }
+            Thread.sleep(forTimeInterval: 0.25)
+        }
+        return true
+    }
+
     /// Embeds a part's pending files (`only` some). False when indexing has to stop (the worker died, or the index was
     /// built with other settings).
     private func run(_ part: Part, only ids: Set<Int64>?) -> Bool {
@@ -252,6 +276,7 @@ final class IndexService: @unchecked Sendable {
                         || Date() >= yieldAt && (syncRequested || part.code && codeSyncRequested)
                 }
             }, onEvent: { event in
+                self.retryDelay = 2
                 doneThisRun = event.done
                 soFar.total = max(soFar.total, soFar.done + event.total)
                 emit(["event": "file", "new": isNew, "done": soFar.done + event.done, "total": soFar.total,
@@ -264,6 +289,7 @@ final class IndexService: @unchecked Sendable {
             }
             return true
         } catch {
+            if recover(error) { return true }
             emit(["event": "error", "message": "\(error)", "fatal": true, "code": part.code])
             return false
         }
@@ -280,6 +306,7 @@ final class IndexService: @unchecked Sendable {
                         || Date() >= yieldAt && (syncRequested || codeSyncRequested && code != nil)
                 }
             }, onStep: { step in
+                self.retryDelay = 2
                 emit(["event": "rest", "done": step.done, "total": step.total, "files": step.files, "path": step.path,
                       "kind": step.kind.rawValue, "state": step.state, "seconds": step.seconds, "note": step.note ?? ""])
             })
@@ -289,6 +316,7 @@ final class IndexService: @unchecked Sendable {
             }
             return true
         } catch {
+            if recover(error) { return true }
             emit(["event": "error", "message": "\(error)", "fatal": true])
             return false
         }
@@ -394,5 +422,8 @@ final class SharedEmbedder: @unchecked Sendable {
 /// exception that `write(_:)` raises, which used to crash the helper on its way out.
 func emit(_ fields: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: fields, options: [.sortedKeys]) else { return }
+    if fields["fatal"] as? Bool == true {
+        try? FileHandle.standardError.write(contentsOf: data + [0x0A])
+    }
     try? FileHandle.standardOutput.write(contentsOf: data + [0x0A])
 }

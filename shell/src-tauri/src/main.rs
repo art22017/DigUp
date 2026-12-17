@@ -162,7 +162,13 @@ impl Shell {
         args.extend(self.index_arguments());
         args.extend(folder_arguments(&settings, &self.code_folders()));
         args.extend(self.folders());
-        self.launch(args, "index.log")
+        let bulk = settings.bulk_index.unwrap_or(true);
+        if bulk {
+            args.extend(["--linger".into(), "0".into()]);
+        }
+        let mut launch = self.launch(args, "index.log");
+        launch.env.push(("DIGUP_DEVICE".into(), if bulk { "bulk" } else { "npu" }.into()));
+        launch
     }
 
     /// Where the code index is (deleted when code search is turned off).
@@ -189,6 +195,7 @@ impl Shell {
     fn snapshot(&self) -> Value {
         let model = self.model_state.lock().unwrap().clone();
         let mut snapshot = self.status.lock().unwrap().snapshot(!self.folders().is_empty(), &model);
+        snapshot["bulkIndex"] = json!(self.settings.lock().unwrap().bulk_index.unwrap_or(true));
         snapshot["hasCode"] = json!(!self.code_folders().is_empty());
         snapshot
     }
@@ -575,7 +582,7 @@ fn main() {
             app_state, open_window, open_settings, choose_folders, index_now, quit_app, close_window, pause_indexing,
             remove_folder, set_skipped, set_skip_types, set_index_hours, code_setup_info, set_code_folders, choose_code_folders,
             remove_code_folder, turn_off_code, set_code_editor, window_resized, copy_file, drag_out, set_hotkey, hold_hotkey,
-            set_tray_click, open_licenses
+            set_tray_click, set_bulk_index, open_licenses
         ])
         .build(tauri::generate_context!())
         .expect("DigUp couldn't start");
@@ -618,7 +625,8 @@ fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::erro
         Launch {
             program: options.helper.clone(),
             args: search_args,
-            env: options.models.iter().map(|models| ("DIGUP_MODELS".to_string(), models.display().to_string())).collect(),
+            env: options.models.iter().map(|models| ("DIGUP_MODELS".to_string(), models.display().to_string()))
+                .chain([("DIGUP_DEVICE".into(), "npu".into())]).collect(),
             log: Some(logs.join("search.log")),
             background: false,   // it answers typing
         },
@@ -1278,6 +1286,41 @@ fn turn_off_code(app: AppHandle, shell: State<'_, Arc<Shell>>) -> Result<(), Str
     Ok(())
 }
 
+#[tauri::command]
+fn set_bulk_index(app: AppHandle, shell: State<'_, Arc<Shell>>, on: bool) -> Result<(), String> {
+    {
+        let mut settings = shell.settings.lock().unwrap();
+        let mut next = settings.clone();
+        next.bulk_index = Some(on);
+        next.save(&shell.settings_path).map_err(|e| e.to_string())?;
+        *settings = next;
+    }
+    changed(&app);
+    // The different linger arguments cause run() to replace an active helper.
+    std::thread::spawn(move || run_index(&app));
+    Ok(())
+}
+
+fn queue_complete(event: &Value) -> bool {
+    (event["files"].as_u64().unwrap_or(0) > 0 || event["code_files"].as_u64().unwrap_or(0) > 0)
+        && event["pending"] == 0 && event["unfinished"] == 0
+        && (event.get("code_pending").is_none() || event["code_pending"] == 0)
+}
+
+#[cfg(test)]
+#[test]
+fn bulk_waits_for_all_work() {
+    let mut counts = json!({"files": 10, "pending": 0, "unfinished": 0, "code_pending": 0});
+    assert!(queue_complete(&counts));
+    for key in ["pending", "unfinished", "code_pending"] {
+        counts[key] = json!(1);
+        assert!(!queue_complete(&counts));
+        counts[key] = json!(0);
+    }
+    counts["files"] = json!(0);
+    assert!(!queue_complete(&counts));
+}
+
 /// Settings → General: what a click on the tray icon does ("window" or "panel").
 #[tauri::command]
 fn set_tray_click(shell: State<'_, Arc<Shell>>, click: String) -> Result<(), String> {
@@ -1543,6 +1586,15 @@ fn index_event(app: &AppHandle, event: Value) {
             reload(app, true);
             // A debug run through setup searches once the first index is in.
             let shell = app.state::<Arc<Shell>>();
+            if queue_complete(&event) {
+                let mut settings = shell.settings.lock().unwrap();
+                if settings.bulk_index != Some(false) {
+                    settings.bulk_index = Some(false);
+                    if let Err(e) = settings.save(&shell.settings_path) {
+                        eprintln!("Could not persist index device: {e}");
+                    }
+                }
+            }
             if let Some(query) = &shell.options.debug_query {
                 if shell.options.debug_setup && !shell.debug_query_sent.swap(true, Ordering::SeqCst) {
                     let _ = app.emit_to(PANEL, "debug-query", query.clone());
@@ -1604,7 +1656,7 @@ fn model_event(app: &AppHandle, event: Value) {
             if !shell.model_rerun.swap(true, Ordering::SeqCst) && shell.model.run(&shell.download_launch()).is_ok() {
                 json!({"state": "checking"})
             } else {
-                json!({"state": "failed", "message": "NPU verification stopped"})
+                json!({"state": "failed", "message": "Model verification stopped"})
             }
         }
         _ => return,
@@ -1637,6 +1689,7 @@ fn measure_then_index(app: &AppHandle) {
         // The check itself waits (a minute at most) for other programs to settle: just after the model's download a
         // virus scanner reads the new files, and at a login everything starts at once.
         let mut command = std::process::Command::new(&shell.options.helper);
+        command.env("DIGUP_DEVICE", if shell.settings.lock().unwrap().bulk_index.unwrap_or(true) { "bulk" } else { "npu" });
         command.args(["speed", "--model", "--if-needed", "--when-quiet", "60", "--json"]).args(shell.index_arguments());
         if let Some(models) = &shell.options.models {
             command.env("DIGUP_MODELS", models);

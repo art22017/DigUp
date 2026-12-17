@@ -36,6 +36,7 @@ for (const button of document.querySelectorAll("#tabs button")) button.onclick =
 // MARK: General
 
 function renderGeneral() {
+  $("bulk-index").checked = !!info.state.bulkIndex;
   $("login-option").hidden = !info.canOpenAtLogin;
   $("login").checked = info.openAtLogin;
   $("tray-click-option").hidden = !info.canChooseTrayClick;
@@ -65,6 +66,7 @@ function wire(box, command) {
   });
 }
 
+wire($("bulk-index"), "set_bulk_index");
 wire($("login"), "set_open_at_login");
 for (const choice of document.querySelectorAll('input[name="tray-click"]')) {
   choice.addEventListener("change", () => {
@@ -487,6 +489,7 @@ let summariesTimer = null;
 tauri.event.listen("state", ({ payload }) => {
   const before = info.state || {};
   info.state = payload;
+  $("bulk-index").checked = !!payload.bulkIndex;
   renderStatus();
   renderStorage();
   // The code index's progress isn't in the state: its folders are asked again while the tab is up.

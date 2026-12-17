@@ -31,6 +31,8 @@ pub struct Settings {
     pub window: Option<WindowPlace>,
     /// A click on the tray icon (Windows): "panel" shows the search panel, anything else opens the window.
     pub tray_click: String,
+    /// Missing on first run and upgrades with an existing backlog.
+    pub bulk_index: Option<bool>,
 }
 
 /// filled the screen.

@@ -25,7 +25,7 @@ public final class OpenVINOEmbedder: Embedder {
     public let info: WorkerInfo
     private let models: URL
     private let cache: String
-    private let cpu: Bool
+    private var mode: Int32
     private var handle: UnsafeMutableRawPointer?
     private var error = [CChar](repeating: 0, count: 2048)
     private func failure() -> WorkerError {
@@ -36,8 +36,10 @@ public final class OpenVINOEmbedder: Embedder {
         let env = ProcessInfo.processInfo.environment
         self.models = models
         cache = env["DIGUP_CACHE"] ?? AppPaths.applicationSupport.appendingPathComponent("cache").path
-        cpu = env["DIGUP_DEVICE"] == "cpu"
-        handle = du_open(models.path, cache, cpu ? 1 : 0, &error)
+        mode = env["DIGUP_DEVICE"] == "bulk" ? 2 : env["DIGUP_DEVICE"] == "cpu" ? 1 : 0
+        handle = du_open(models.path, cache, mode, &error)
+        let device = ["NPU", "CPU", "GPU (text, vision) + CPU (audio)"][Int(mode)]
+        try? FileHandle.standardError.write(contentsOf: Data("OpenVINO: \(device)\n".utf8))
         let spec = Self.modelInfo
         info = WorkerInfo(model: spec.model, revision: spec.revision, runtime: spec.runtime,
                           dtype: spec.dtype, dim: spec.dim, textOnly: textOnly, loadSeconds: Date().timeIntervalSince(start))
@@ -49,15 +51,32 @@ public final class OpenVINOEmbedder: Embedder {
     }
     deinit { close() }
 
+    public static func transient(_ error: Error) -> Bool {
+        let message = String(describing: error)
+        return ["DEVICE_LOST", "ZE_RESULT_ERROR_OUT_OF_HOST_MEMORY", "ZE_RESULT_ERROR_OUT_OF_DEVICE_MEMORY",
+                "ZE_RESULT_ERROR_NOT_AVAILABLE", "ZE_RESULT_ERROR_DEVICE_REQUIRES_RESET"].contains { message.contains($0) }
+    }
+
     // A reset invalidates every request owned by this Core. Recreate them
     // once on the same device and replay only the interrupted operation.
     private func withDevice(_ operation: (UnsafeMutableRawPointer) -> Int32) throws {
         guard let current = handle else { throw WorkerError.died("OpenVINO closed") }
         if operation(current) == 1 { return }
         let reason = failure()
-        guard !cpu, reason.description.contains("DEVICE_LOST") else { throw reason }
+        if mode == 2 && !reason.description.contains("Invalid media") {
+            let note = "OpenVINO bulk: retrying on CPU: " + reason.description + "\n"
+            try? FileHandle.standardError.write(contentsOf: Data(note.utf8))
+            close()
+            mode = 1
+            handle = du_open(models.path, cache, mode, &error)
+            guard let cpu = handle, operation(cpu) == 1 else { throw failure() }
+            return
+        }
+        guard mode == 0, Self.transient(reason) else { throw reason }
+        let note = "OpenVINO NPU retry at " + String(describing: Date()) + ": " + reason.description + "\n"
+        try? FileHandle.standardError.write(contentsOf: Data(note.utf8))
         close()
-        Thread.sleep(forTimeInterval: 1)
+        Thread.sleep(forTimeInterval: 3)
         handle = du_open(models.path, cache, 0, &error)
         guard let fresh = handle, operation(fresh) == 1 else { throw failure() }
     }
@@ -93,6 +112,24 @@ public final class OpenVINOEmbedder: Embedder {
             }
         }
     }
-    public func embedImages(_ paths: [String], budget: Int) throws -> [Embedding] { try media(paths, kind: 1) }
+    public func embedImages(_ paths: [String], budget: Int) throws -> [Embedding] {
+        guard mode == 2, !info.textOnly else { return try media(paths, kind: 1) }
+        var rows = [Embedding]()
+        for i in stride(from: 0, to: paths.count, by: 2) {
+            if i + 1 == paths.count {
+                rows += try media([paths[i]], kind: 1)
+                break
+            }
+            var pair = [Float](repeating: 0, count: 1536)
+            do {
+                try withDevice { du_images($0, paths[i], paths[i+1], &pair, &error) }
+                rows.append(Embedding(vector: Array(pair.prefix(768)), error: nil))
+                rows.append(Embedding(vector: Array(pair.suffix(768)), error: nil))
+            } catch where String(describing: error).contains("Invalid media") {
+                rows += try media([paths[i], paths[i+1]], kind: 1)
+            }
+        }
+        return rows
+    }
     public func embedAudio(_ paths: [String]) throws -> [Embedding] { try media(paths, kind: 2) }
 }

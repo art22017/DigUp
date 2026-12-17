@@ -340,11 +340,14 @@ final class SearchService: @unchecked Sendable {   // its state is guarded by `l
                     // Events go straight to the file descriptor, so there's nothing to flush.
                     _exit(0)
                 }
-                guard encoder != nil || searcher.vectorsLoaded, idle > idleSeconds else { return }
-                stopEncoder()
+                // Release the query graph early while background indexing needs NPU queues.
+                if encoder != nil && idle > min(20, idleSeconds) {
+                    stopEncoder()
+                    write(["event": "encoder", "state": "stopped", "reason": "idle"])
+                }
+                guard searcher.vectorsLoaded || codeSearcher?.vectorsLoaded == true, idle > idleSeconds else { return }
                 searcher.releaseVectors()
                 codeSearcher?.releaseVectors()
-                write(["event": "encoder", "state": "stopped", "reason": "idle"])
             }
         }
     }

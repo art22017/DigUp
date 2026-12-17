@@ -497,7 +497,7 @@ func modelSpeed(_ args: Arguments) throws {
     let load = Date().timeIntervalSince(started)
     let kept = try ModelSpeed.measure(model, tries: tries)
     model.close()
-    speed.device = ProcessInfo.processInfo.environment["DIGUP_DEVICE"] == "cpu" ? "cpu" : "npu"
+    speed.device = ProcessInfo.processInfo.environment["DIGUP_DEVICE"] ?? "npu"
     speed.kinds = ModelSpeed.factors(kept.times)
     speed.checks = checks + 1
     speed.doubtful = !kept.steady ? true : nil

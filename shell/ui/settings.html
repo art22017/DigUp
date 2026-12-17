@@ -34,7 +34,12 @@
       </div>
 
 
-      <div class="option"><span class="text"><span class="name">Intel NPU</span><span class="info">OpenVINO · EmbeddingGemma 2 · INT8 text embeddings</span></span></div>
+      <label class="option">
+        <input type="checkbox" id="bulk-index">
+        <span class="text"><span class="name">Use GPU and CPU for first indexing</span>
+          <span class="info">Turns off when the queue is empty. Turn off now to use Intel NPU for indexing. Search always uses NPU.</span>
+        </span>
+      </label>
 
       <h3>The shortcut</h3>
       <div class="keys" id="keys"></div>

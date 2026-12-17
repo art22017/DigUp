@@ -9,21 +9,36 @@ struct Engine {
     fs::path root;
     Tokenizer tokenizer;
     ov::Core core;
-    string device;
+    int mode; // 0: NPU, 1: CPU, 2: initial index
     map<string,ov::CompiledModel> models;
     map<pair<string,int>,ov::InferRequest> requests;
 
-    Engine(const char* path,const char* cache,bool cpu):
-        root(fs::u8path(path)),tokenizer(root/"bpe.bin"),device(cpu?"CPU":"NPU") {
+    Engine(const char* path,const char* cache,int mode):
+        root(fs::u8path(path)),tokenizer(root/"bpe.bin"),mode(mode) {
         fs::create_directories(fs::u8path(cache));
         core.set_property(ov::cache_dir(cache));
-        get("model_text_q32");
+
+    }
+    // Meteor Lake can run out of Level Zero command queues. Keep only
+    // the current modality's graphs alive, never a spare query encoder.
+    int family = -1;
+    void selectFamily(int next) {
+        if (mode || family == next) return;
+        requests.clear();
+        models.clear();
+        family = next;
     }
     ov::InferRequest &get(string name,int slot=0){
         auto key=make_pair(name,slot);
         if(!requests.count(key)){
             if(!models.count(name)){
-                auto model=core.compile_model((root/(name+".onnx")).u8string(),device);
+                const bool audio=name.find("audio")!=string::npos;
+                string device=mode==0?"NPU":mode==1 || audio?"CPU":"GPU";
+                ov::AnyMap config;
+                // Default GPU precision produces invalid embeddings for images and short documents on Meteor Lake.
+                if(device=="GPU")
+                    config.emplace(ov::hint::inference_precision.name(),ov::element::f32);
+                auto model=core.compile_model((root/(name+".onnx")).u8string(),device,config);
                 auto devices=model.get_property(ov::execution_devices);
                 if(devices.empty() || devices.front().find(device)!=0)
                     throw runtime_error("Unexpected OpenVINO execution device");
@@ -59,6 +74,7 @@ struct Engine {
         return r;
     }
     void text(const Ids &ids,float *out){
+        selectFamily(0);
         if(ids.size()<=256){
             auto &r=prepare(ids,0);
             r.infer(); result(r,out); return;
@@ -76,28 +92,47 @@ struct Engine {
         normalize(out);
     }
     void pairText(const char *a,const char *b,float *out){
+        selectFamily(0);
         auto x=tokenizer.encode(a),y=tokenizer.encode(b);
         if(x.size()>256 || y.size()>256){text(x,out);text(y,out+768);return;}
         auto &first=prepare(x,0),&second=prepare(y,1);
+        inferPair(first,second);
+        result(first,out); result(second,out+768);
+    }
+    static void inferPair(ov::InferRequest &first,ov::InferRequest &second){
         first.start_async();
         try { second.infer(); } catch(...) { first.wait(); throw; }
-        first.wait(); result(first,out); result(second,out+768);
+        first.wait();
+    }
+    void pairImages(const char *a,const char *b,float *out){
+        selectFamily(1);
+        auto &x=get("vision_encoder_static_70",0),&y=get("vision_encoder_static_70",1);
+        int nx=picture(x,a),ny=picture(y,b);
+        inferPair(x,y);
+        auto &first=fusion(x,true,nx,0),&second=fusion(y,true,ny,1);
+        inferPair(first,second);
+        result(first,out); result(second,out+768);
     }
     void media(const char *path,bool image,float *out){
+        selectFamily(image ? 1 : 2);
         auto &encoder=get(image?"vision_encoder_static_70":"audio_encoder_static_10s_int8");
         int n=image?picture(encoder,path):sound(encoder,path);
         encoder.infer();
+        auto &merge=fusion(encoder,image,n,0);
+        merge.infer(); result(merge,out);
+    }
+    ov::InferRequest &fusion(ov::InferRequest &encoder,bool image,int n,int slot){
         string key=image?"image_features":"audio_features";
-        auto &merge=get(image?"model_image_70":"model_audio_250");
+        auto &merge=get(image?"model_image_70":"model_audio_250",slot);
         encoder.get_tensor(key).copy_to(merge.get_tensor(key));
         Ids ids{2,image?255999:256000};
         ids.insert(ids.end(),n,image?258880:258881);
         ids.push_back(image?258882:258883);ids.push_back(1);
-        fillIds(merge,ids); merge.infer(); result(merge,out);
+        fillIds(merge,ids); return merge;
     }
 };
-API void* du_open(const char *folder,const char *cache,int cpu,char *error){
-    try{return new Engine(folder,cache,cpu!=0);}
+API void* du_open(const char *folder,const char *cache,int mode,char *error){
+    try{return new Engine(folder,cache,mode);}
     catch(const exception &e){snprintf(error,2048,"%s",e.what());return nullptr;}
 }
 API void du_close(void *ctx){delete static_cast<Engine*>(ctx);}
@@ -108,6 +143,10 @@ API int du_embed(void *ctx,int kind,const char *input,float *output,char *error)
         else engine.text(engine.tokenizer.encode(input),output);
         return 1;
     } catch(const exception &e){snprintf(error,2048,"%s",e.what());return 0;}
+}
+API int du_images(void *ctx,const char *a,const char *b,float *out,char *error){
+    try{ static_cast<Engine*>(ctx)->pairImages(a,b,out);return 1; }
+    catch(const exception &e){snprintf(error,2048,"%s",e.what());return 0;}
 }
 API int du_pair(void *ctx,const char *a,const char *b,float *out,char *error){
     try{ static_cast<Engine*>(ctx)->pairText(a,b,out);return 1; }

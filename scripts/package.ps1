@@ -17,7 +17,7 @@ if (!$BundleOnly) {
         if ((Get-FileHash $file).Hash -ne $item[2]) { throw "Invalid digest for $file" }
     }
     node scripts/tokenizer.cjs "$helper/models"
-    Copy-Item Vendor/openvino/libs/openvino.dll,Vendor/openvino/libs/*npu*.dll,Vendor/openvino/libs/*cpu*.dll,Vendor/openvino/libs/*onnx*.dll,Vendor/openvino/libs/*ir_frontend.dll,Vendor/openvino/libs/tbb*.dll,"$env:LOCALAPPDATA/Programs/Swift/Runtimes/6.4.4/usr/bin/*.dll",Vendor/pdfium/bin/pdfium.dll $helper
+    Copy-Item Vendor/openvino/libs/openvino.dll,Vendor/openvino/libs/*npu*.dll,Vendor/openvino/libs/*cpu*.dll,Vendor/openvino/libs/*gpu*.dll,Vendor/openvino/libs/*onnx*.dll,Vendor/openvino/libs/*ir_frontend.dll,Vendor/openvino/libs/tbb*.dll,"$env:LOCALAPPDATA/Programs/Swift/Runtimes/6.4.4/usr/bin/*.dll",Vendor/pdfium/bin/pdfium.dll $helper
     .\scripts\bridge.cmd
     .\scripts\dev.cmd swift build -c release
     Copy-Item .build/out/Products/Release-windows-x86_64/digup.exe $helper

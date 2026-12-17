@@ -506,12 +506,12 @@ function renderProgress() {
     label = "Waiting for the network to download the model";
     busy = true;
   } else if (model.state === "failed") {
-    label = "NPU setup failed";
+    label = "Model setup failed";
     note = model.message || "";
   } else if (state.measuring) {
-    label = "Preparing Intel NPU";
+    label = "Preparing OpenVINO";
     busy = true;
-    note = "OpenVINO compiles six models for your NPU. The first run can take several minutes.";
+    note = "OpenVINO prepares the local models. The first run can take several minutes.";
   } else if (state.activity === "indexing" && state.indexing) {
     const { done: count, total } = state.indexing;
     label = "Reading your files";
@@ -611,7 +611,7 @@ function showModel(model) {
     checking: "Checking the model…",
     waiting: "Waiting for the network to download the model",
     ready: "Model ready",
-    failed: `NPU setup failed: ${model.message || "unknown error"}`,
+    failed: `Model setup failed: ${model.message || "unknown error"}`,
   };
   let text = lines[model.state] || "";
   if (model.state === "downloading") {
