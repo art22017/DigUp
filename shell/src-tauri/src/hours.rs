@@ -1,4 +1,3 @@
-//! "Index only at set hours" (Settings → Folders), as the Mac app's (DigUpKit's `IndexHours`, the app's
 //! `IndexSchedule`): files are read only between two times of day, and what changed meanwhile is picked up when they
 //! begin. Search works at any hour. The shell looks at the clock every half minute, so sleep and clock changes need
 //! nothing of their own.
@@ -34,16 +33,6 @@ impl Hours {
 
 /// Minutes since midnight now, on this computer's clock.
 pub fn now() -> u32 {
-    #[cfg(unix)]
-    {
-        // SAFETY: localtime_r fills the `tm` it's given and keeps no pointer to it.
-        unsafe {
-            let time = libc::time(std::ptr::null_mut());
-            let mut parts: libc::tm = std::mem::zeroed();
-            libc::localtime_r(&time, &mut parts);
-            (parts.tm_hour * 60 + parts.tm_min) as u32
-        }
-    }
     #[cfg(windows)]
     {
         use windows_sys::Win32::System::SystemInformation::GetLocalTime;

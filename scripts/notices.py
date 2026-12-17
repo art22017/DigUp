@@ -1,14 +1,4 @@
-#!/usr/bin/env python3
-"""Writes the third-party notices DigUp's Windows and Linux packages carry: the license of every library they ship, from
-the libraries' own license files (llama.cpp's and PDFium's from Vendor/, ffmpeg's, dav1d's and zlib's from the small
-ffmpeg scripts/build-ffmpeg.sh makes, Swift's from the toolchain or scripts/licenses), and of every Rust crate the app
-is built from (Cargo's own record of them, normal dependencies only: build tools and macros don't end up in the app).
-
-    scripts/notices.py linux|windows <out.txt>
-
-Run it from the packaging scripts, after scripts/fetch-vendor.sh, scripts/build-llama.sh and scripts/build-ffmpeg.sh.
-It stops if a license it needs is missing: the packages don't go out without their notices.
-"""
+"""Build the license file for the Windows installer."""
 import json
 import re
 import shutil
@@ -35,13 +25,6 @@ def need(path):
 
 def section(title, *texts):
     return "\n".join([RULE, title, RULE, "", *[t.strip() + "\n" for t in texts if t]])
-
-
-def build_ffmpeg_versions():
-    script = read(ROOT / "scripts/build-ffmpeg.sh")
-    ffmpeg = re.search(r"^FFMPEG_VERSION=(\S+)", script, re.M).group(1)
-    dav1d = re.search(r"^DAV1D_VERSION=(\S+)", script, re.M).group(1)
-    return ffmpeg, dav1d
 
 
 def swift_license():
@@ -72,7 +55,7 @@ def miniz_license():
 def rust_crates(platform):
     """The crates in the app's binary for the platform: Cargo's resolve graph from the app, through normal
     dependencies, without proc-macro crates (they run while compiling)."""
-    target = {"linux": "x86_64-unknown-linux-gnu", "windows": "x86_64-pc-windows-msvc"}[platform]
+    target = "x86_64-pc-windows-msvc"
     metadata = json.loads(subprocess.run(
         ["cargo", "metadata", "--format-version", "1", "--locked", "--filter-platform", target],
         cwd=ROOT / "shell/src-tauri", check=True, capture_output=True, encoding="utf-8").stdout)
@@ -110,7 +93,7 @@ def rust_section(platform):
             text = read(path)
             by_text.setdefault(" ".join(text.split()), (text, []))[1].append(label)
     parts = [RULE, f"Rust crates in the app ({len(crates)}), each under its own license", RULE, "",
-             "The app around DigUp's search on Windows and Linux is written in Rust with Tauri (https://tauri.app). "
+             "The app around DigUp's search on Windows is written in Rust with Tauri (https://tauri.app). "
              "These are the crates it is built from, with the license files they ship; a text several crates share "
              "is printed once, after their names.", ""]
     for text, labels in sorted(by_text.values(), key=lambda item: item[1][0]):
@@ -127,49 +110,19 @@ def rust_section(platform):
 
 
 def main():
-    if len(sys.argv) != 3 or sys.argv[1] not in ("linux", "windows"):
-        sys.exit(__doc__)
-    platform, out = sys.argv[1], Path(sys.argv[2])
-    ffmpeg, dav1d = build_ffmpeg_versions()
-    llama = VENDOR / "llama.cpp"
+    platform, out = "windows", Path(sys.argv[-1])
     pdfium = VENDOR / "pdfium"
-    ffmpeg_licenses = VENDOR / "ffmpeg/licenses"
-    windows = platform == "windows"
-
     parts = [
-        "DigUp for Windows and Linux includes code from these projects, under their own licenses. Thank you.",
-        "",
-        "DigUp (https://github.com/ARahim3/DigUp) is MIT licensed; its license is the first one below. The model it uses, "
-        "Google DeepMind's EmbeddingGemma 2 (Apache 2.0), isn't part of this download: DigUp downloads it from Hugging "
-        "Face on first launch.",
-        "",
         section("DigUp", need(ROOT / "LICENSE")),
-        section("llama.cpp and ggml (https://github.com/ggml-org/llama.cpp), the embedding runtime, with one small "
-                "change in scripts/llama.cpp-no-logits.patch",
-                need(llama / "LICENSE"),
-                *[f"{path.name}:\n\n{read(path)}" for path in sorted((llama / "licenses").glob("*")) if path.is_file()]),
-        section("Vulkan headers (https://github.com/KhronosGroup/Vulkan-Headers), compiled into ggml's Vulkan backend",
-                "Copyright 2015-2026 The Khronos Group Inc. Licensed under the Apache License, Version 2.0 or the MIT "
-                "License, at your option (texts of both are in this file)."),
+        section("Intel OpenVINO 2026.4.1 and oneTBB, Apache 2.0. Google DeepMind EmbeddingGemma 2, modified by arankays for OpenVINO (static shapes, rotary fix and per-channel INT8 compression).",
+                need(ROOT/"scripts/licenses/Apache.txt"),read(ROOT/"scripts/models.json")),
+        section("FFmpeg and FFprobe are independent executables from imageio-ffmpeg and @ffprobe-installer/win32-x64. Source at https://ffmpeg.org/releases/ and https://www.gyan.dev/ffmpeg/builds/",
+                need(ROOT/"scripts/licenses/GPL.txt")),
         section("PDFium (https://pdfium.googlesource.com/pdfium/), built by Benoit Blanchon's pdfium-binaries "
                 "(https://github.com/bblanchon/pdfium-binaries), reads PDFs; it includes the libraries whose licenses "
                 "follow it",
                 need(pdfium / "LICENSE"),
                 *[f"{path.name}:\n\n{read(path)}" for path in sorted((pdfium / "licenses").glob("*")) if path.is_file()]),
-        section(f"FFmpeg {ffmpeg} (https://ffmpeg.org), reads audio, video and some pictures, as the separate programs "
-                f"ffmpeg and ffprobe",
-                "FFmpeg is licensed under the GNU Lesser General Public License, version 2.1 or later. This build uses "
-                "no GPL or nonfree parts. Its source is FFmpeg's release tarball, "
-                f"https://ffmpeg.org/releases/ffmpeg-{ffmpeg}.tar.xz, unmodified, configured and built by "
-                "scripts/build-ffmpeg.sh in DigUp's repository (https://github.com/ARahim3/DigUp), which also builds "
-                "dav1d and links zlib. ffmpeg and ffprobe run as programs of their own: you can replace them in DigUp's "
-                "helper folder with your own build.",
-                f"What this build says about itself:\n\n{need(ffmpeg_licenses / 'ffmpeg-version.txt')}",
-                need(ffmpeg_licenses / "ffmpeg-LICENSE.md"),
-                need(ffmpeg_licenses / "ffmpeg-COPYING.LGPLv2.1")),
-        section(f"dav1d {dav1d} (https://code.videolan.org/videolan/dav1d), decodes AV1 inside ffmpeg",
-                need(ffmpeg_licenses / "dav1d-COPYING")),
-        section("zlib (https://zlib.net), linked into ffmpeg", need(pdfium / "licenses/zlib.txt")),
         section("SQLite (https://sqlite.org), the index",
                 "SQLite is in the public domain: \"The author disclaims copyright to this source code. In place of a "
                 "legal notice, here is a blessing: May you do good and not evil. May you find forgiveness for yourself "
@@ -181,18 +134,10 @@ def main():
         section("ICU (https://icu.unicode.org), in Swift's Foundation and in PDFium (the same license, printed with "
                 "PDFium's above)", need(pdfium / "licenses/icu.txt")),
     ]
-    if windows:
-        parts += [section("Microsoft Visual C++ runtime and WebView2",
+    parts += [section("Microsoft Visual C++ runtime and WebView2",
                           "DigUp's helper ships Microsoft's Visual C++ runtime libraries, which their license allows "
                           "redistributing, and the app's window uses the Microsoft Edge WebView2 runtime that Windows "
                           "provides (its loader is linked into the app under the WebView2 SDK's license).")]
-    else:
-        parts += [section("The AppImage's libraries",
-                          "The AppImage also carries the libraries the app's window uses (GTK, WebKitGTK, GStreamer and "
-                          "the plugins it plays sound and video with, and what they need) from Ubuntu 22.04, each with "
-                          "its copyright file in usr/share/doc inside the AppImage. "
-                          "Their source is Ubuntu's: https://packages.ubuntu.com/jammy. The .deb uses your system's "
-                          "own copies instead.")]
     parts.append(rust_section(platform))
     out.write_text("\n".join(parts) + "\n", encoding="utf-8")
     print(f"{out}: {out.stat().st_size // 1024} KB")

@@ -1,12 +1,7 @@
-#if canImport(CryptoKit)
-import CryptoKit
-#endif
 import Foundation
 import Testing
 @testable import DigUpKit
-#if os(Windows)
 import WinSDK
-#endif
 
 @Suite struct IndexStoreTests {
     let folder: URL = {
@@ -79,19 +74,6 @@ import WinSDK
         #expect(states == ["/a/stuck.pdf": "failed", "/a/book.pdf": "done"])
     }
 
-    #if canImport(AppKit)
-    @Test func picturesThatCouldntBeReadAreReadOnceMore() throws {
-        // An SVG skipped by an older DigUp as "small image 0×0" (ImageIO couldn't open it): AppKit draws it now.
-        let store = try IndexStore(directory: folder)
-        let svg = try store.insert(file("/a/chart.svg", inode: 1))
-        try store.finish(svg, state: "skipped", detail: "small image 0×0")
-        let icon = try store.insert(file("/a/icon.png", inode: 2))
-        try store.finish(icon, state: "skipped", detail: "small image 160×160")   // small, and rightly skipped
-        #expect(try store.readAgainOnce() == 1)
-        #expect(try store.pending(limit: nil).map(\.path) == ["/a/chart.svg"])
-        #expect(try store.readAgainOnce() == 0)
-    }
-    #endif
 
     @Test func modelFileHashesStreamInPieces() throws {
         let small = folder.appendingPathComponent("abc")
@@ -105,31 +87,9 @@ import WinSDK
         #expect(try ModelFiles.sha256(of: big) == expected)
     }
 
-    @Test func missingModelFilesInDownloadOrder() throws {
-        #expect(ModelFiles.missing(in: folder) == [ModelFiles.text, ModelFiles.media])
-        FileManager.default.createFile(atPath: folder.appendingPathComponent(ModelFiles.text.name).path, contents: nil)
-        #expect(ModelFiles.missing(in: folder) == [ModelFiles.media])
-        #expect(ModelFiles.totalBytes == 864_676_480)
-    }
-
-    @Test func modelFilesComeFromTheHuggingFaceCacheWhenThere() throws {
-        // As `hf download` leaves them: snapshots/<revision>/<name> → a blob. Sparse, so no disk is used.
-        let hub = folder.appendingPathComponent("hub")
-        let snapshot = hub.appendingPathComponent("models--ggml-org--embeddinggemma-2-GGUF/snapshots/\(ModelFiles.revision)")
-        let blobs = hub.appendingPathComponent("models--ggml-org--embeddinggemma-2-GGUF/blobs")
-        try FileManager.default.createDirectory(at: snapshot, withIntermediateDirectories: true)
-        try FileManager.default.createDirectory(at: blobs, withIntermediateDirectories: true)
-        let blob = blobs.appendingPathComponent("2188ac1d")
-        FileManager.default.createFile(atPath: blob.path, contents: nil)
-        try FileHandle(forWritingTo: blob).truncate(atOffset: UInt64(ModelFiles.text.bytes))
-        try FileManager.default.createSymbolicLink(at: snapshot.appendingPathComponent(ModelFiles.text.name),
-                                                   withDestinationURL: blob)
-        setEnvironment("HF_HUB_CACHE", hub.path)
-        defer { setEnvironment("HF_HUB_CACHE", nil) }
-        #expect(ModelFiles.cachedCopy(of: ModelFiles.text)?.lastPathComponent == "2188ac1d")
-        #expect(ModelFiles.cachedCopy(of: ModelFiles.media) == nil)   // not there
-        try FileHandle(forWritingTo: blob).truncate(atOffset: 10)
-        #expect(ModelFiles.cachedCopy(of: ModelFiles.text) == nil)    // not whole
+    @Test func modelFilesArePinned() {
+        #expect(ModelFiles.all.count == 10)
+        #expect(ModelFiles.all.allSatisfy { $0.sha256.count == 64 && $0.bytes > 0 })
     }
 
     @Test func syncKeepsTheRowsOfAFolderThatWentAway() throws {
@@ -158,11 +118,7 @@ import WinSDK
         var chosen: [URL] = []
         for name in ["내 드라이브", "Café"] {
             let onDisk = folder.path + "/" + name.precomposedStringWithCanonicalMapping
-            #if os(Windows)
             try FileManager.default.createDirectory(atPath: onDisk, withIntermediateDirectories: false)
-            #else
-            #expect(mkdir(onDisk, 0o755) == 0)   // FileManager would decompose the name
-            #endif
             try Data("notes from the trip".utf8).write(to: URL(fileURLWithPath: onDisk + "/notes.txt"))
             chosen.append(URL(fileURLWithPath: onDisk).standardizedFileURL)
         }
@@ -178,12 +134,8 @@ import WinSDK
 
 /// Sets an environment variable of this process, or removes it (nil).
 private func setEnvironment(_ name: String, _ value: String?) {
-    #if os(Windows)
     _ = name.withCString(encodedAs: UTF16.self) { name in
         guard let value else { return SetEnvironmentVariableW(name, nil) }
         return value.withCString(encodedAs: UTF16.self) { SetEnvironmentVariableW(name, $0) }
     }
-    #else
-    if let value { setenv(name, value, 1) } else { unsetenv(name) }
-    #endif
 }

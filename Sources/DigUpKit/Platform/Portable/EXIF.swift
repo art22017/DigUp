@@ -1,7 +1,6 @@
 // The two EXIF facts the indexer wants where ImageIO isn't there (Linux, Windows): the way the camera held the picture
 // (orientation) and when it took it (DateTimeOriginal, as written). Found in a JPEG's APP1 segment, a TIFF's own tags,
 // a WebP's EXIF chunk or a HEIF/AVIF file's Exif item; each holds a TIFF header → IFD0 → Exif IFD.
-#if !canImport(ImageIO)
 import Foundation
 
 struct EXIF {
@@ -269,4 +268,3 @@ private final class FileBytes {
                       : Int(b[0]) << 24 | Int(b[1]) << 16 | Int(b[2]) << 8 | Int(b[3])
     }
 }
-#endif

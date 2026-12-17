@@ -1,5 +1,4 @@
 //! Copying a result as a file (Ctrl+C), to paste in a file manager, a mail or a chat: the system's file list on Windows
-//! (CF_HDROP, as Explorer's own Copy), GNOME's and the freedesktop file targets on Linux (Files, Dolphin and the rest take
 //! one of them), with the path as text besides.
 
 use std::path::Path;
@@ -43,35 +42,4 @@ pub fn copy_file(window: &tauri::WebviewWindow, path: &Path) -> Result<(), Strin
         }
     }
     Ok(())
-}
-
-/// GTK's clipboard, from the main thread; it answers whoever pastes for as long as DigUp runs (it lives in the tray).
-#[cfg(target_os = "linux")]
-pub fn copy_file(window: &tauri::WebviewWindow, path: &Path) -> Result<(), String> {
-    use gtk::prelude::*;
-    let uri = gio::File::for_path(path).uri().to_string();
-    let text = path.display().to_string();
-    window
-        .run_on_main_thread(move || {
-            let targets = [
-                gtk::TargetEntry::new("x-special/gnome-copied-files", gtk::TargetFlags::empty(), 0),
-                gtk::TargetEntry::new("text/uri-list", gtk::TargetFlags::empty(), 1),
-                gtk::TargetEntry::new("UTF8_STRING", gtk::TargetFlags::empty(), 2),
-                gtk::TargetEntry::new("text/plain;charset=utf-8", gtk::TargetFlags::empty(), 2),
-            ];
-            let clipboard = gtk::Clipboard::get(&gtk::gdk::SELECTION_CLIPBOARD);
-            clipboard.set_with_data(&targets, move |_, selection, info| match info {
-                0 => selection.set(&selection.target(), 8, format!("copy\n{uri}").as_bytes()),
-                1 => selection.set(&selection.target(), 8, format!("{uri}\r\n").as_bytes()),
-                _ => {
-                    selection.set_text(&text);
-                }
-            });
-        })
-        .map_err(|error| error.to_string())
-}
-
-#[cfg(not(any(windows, target_os = "linux")))]
-pub fn copy_file(_: &tauri::WebviewWindow, _: &Path) -> Result<(), String> {
-    Err("the shell copies files on Windows and Linux (on a Mac, the DigUp app does)".into())
 }

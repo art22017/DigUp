@@ -1,4 +1,3 @@
-//! Opening a result at its page (a PDF) or moment (audio, video) in the app that opens its kind (the Mac app's Opener):
 //! the system's default app for the file, told where in the way it takes it. Any other app just opens the file.
 
 use std::path::{Path, PathBuf};
@@ -22,7 +21,6 @@ fn arguments(program: &Path, path: &str, page: Option<u32>, seconds: Option<f64>
     let name = program.file_stem()?.to_string_lossy().to_lowercase();
     if let Some(page) = page {
         return match name.as_str() {
-            // Evince and its forks (Atril, Xreader, GNOME's Papers); `--page-label` would take the PDF's own labels.
             "evince" | "atril" | "xreader" | "papers" => Some(vec![format!("--page-index={page}"), path.into()]),
             "okular" => Some(vec!["-p".into(), page.to_string(), path.into()]),
             "sumatrapdf" => Some(vec!["-page".into(), page.to_string(), path.into()]),
@@ -48,16 +46,7 @@ fn arguments(program: &Path, path: &str, page: Option<u32>, seconds: Option<f64>
     }
 }
 
-/// The program that opens `path` by default: GIO's choice for its type on Linux (a Flatpak app's program is `flatpak`,
 /// which nothing here knows), the association for its extension on Windows.
-#[cfg(target_os = "linux")]
-fn default_app(path: &str) -> Option<PathBuf> {
-    use gio::prelude::AppInfoExt;
-    let (kind, _) = gio::content_type_guess(Some(path), &[]);
-    let program = gio::AppInfo::default_for_type(&kind, false)?.executable();
-    (!program.as_os_str().is_empty()).then_some(program)
-}
-
 #[cfg(windows)]
 fn default_app(path: &str) -> Option<PathBuf> {
     use windows_sys::Win32::UI::Shell::{AssocQueryStringW, ASSOCSTR_EXECUTABLE};
@@ -70,11 +59,6 @@ fn default_app(path: &str) -> Option<PathBuf> {
         AssocQueryStringW(0, ASSOCSTR_EXECUTABLE, wide.as_ptr(), std::ptr::null(), buffer.as_mut_ptr(), &mut length)
     };
     (result == 0 && length > 1).then(|| PathBuf::from(String::from_utf16_lossy(&buffer[..length as usize - 1])))
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-fn default_app(_: &str) -> Option<PathBuf> {
-    None   // the shell is only tried out on a Mac, where the DigUp app opens at the page or moment itself
 }
 
 #[cfg(test)]

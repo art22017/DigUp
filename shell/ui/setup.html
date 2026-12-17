@@ -4,14 +4,15 @@
   <meta charset="utf-8">
   <title>Set Up DigUp</title>
   <link rel="stylesheet" href="setup.css">
+  <link rel="stylesheet" href="fluent.css">
 </head>
 <body>
   <main>
     <section class="page" id="welcome">
       <div class="hero">
         <img class="icon" src="icon.png" alt="">
-        <h1>DigUp</h1>
-        <p class="tagline">Describe it. Dig it up.</p>
+        <h1>DigUp <span>NPU</span></h1>
+        <p class="tagline">Search your PC by describing what you remember.</p>
       </div>
       <ul class="features">
         <li><span class="tile"><svg viewBox="0 0 24 24"><path d="M4 5 H20 V19 H4 Z M4 16 L9 11 L13 15 L16 12 L20 16"/></svg></span><div><b>Screenshots and photos</b>
@@ -21,9 +22,7 @@
         <li><span class="tile"><svg viewBox="0 0 24 24"><path d="M3 12 H5 M7 8 V16 M10 5 V19 M13 9 V15 M16 6 V18 M19 10 V14 M21 12 H22"/></svg></span><div><b>Moments inside audio and video</b>
           <span>“where they talk about sleep”, “the part with the drums”</span></div></li>
       </ul>
-      <p class="privacy">Everything is indexed and searched on this computer. DigUp downloads its AI model (865 MB)
-        once; after that it works offline, and nothing you index ever leaves your computer. Next, DigUp looks through
-        your usual folders, and any with code, to say how long each would take; nothing is indexed until you choose.</p>
+      <p class="privacy">EmbeddingGemma 2 runs offline on your Intel NPU with OpenVINO. The models are included. Choose which folders to index on the next screen.</p>
     </section>
 
     <section class="page" id="folders" hidden>

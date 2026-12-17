@@ -44,7 +44,7 @@ public final class Indexer {
     /// version may bring a new model), and this hears about it. When nil, indexing stops with `fingerprintMismatch`.
     public var resetOnModelChange: ((_ indexed: String, _ now: String) -> Void)?
 
-    /// The vector source of the embedders `makeEmbedder` makes, when it's known without starting one (llama.cpp's is):
+    /// The vector source of the embedders `makeEmbedder` makes, when it's known without starting one (OpenVINO's is):
     /// then `checkModel()` can notice a new model before anything needs embedding.
     public var embedderSource: String?
     /// The index folder, where what indexing costs on this Mac is kept (`MeasuredCosts`) for estimates. Unset: nothing

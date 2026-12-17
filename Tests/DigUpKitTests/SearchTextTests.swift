@@ -93,8 +93,8 @@ import Testing
 
     @Test func schemaOneMigratesToTheCurrentSchema() throws {
         // An index as schema 1 made it: SQLite's default tokenizer, text as extracted, screenshots' OCR with a vector,
-        // its vectors named by the llama.cpp build.
-        let built = "google/embeddinggemma-2@bfcd298 llama.cpp-b11461-metal text-q8_0+mmproj-q8_0"
+        // its vectors named by the OpenVINO build.
+        let built = "google/embeddinggemma-2@bfcd298 OpenVINO-b11461-metal text-q8_0+mmproj-q8_0"
         let db = try Database(path: folder.appendingPathComponent("index.sqlite").path)
         try db.execute("""
             CREATE TABLE meta(key TEXT PRIMARY KEY, value TEXT NOT NULL);
@@ -129,8 +129,8 @@ import Testing
         try store.db.query("SELECT COUNT(vec) FROM segments WHERE kind = 'ocr'") { vectors = Int($0.int(0)) }
         #expect(vectors == 0)
         #expect(try searcher.search("K7Q2LM", queryVector: nil).map(\.path) == ["/d/shot.png"])
-        // Schema 4: the vectors are named by their version, not by the llama.cpp build that made them.
-        let named = "google/embeddinggemma-2@bfcd298 llama.cpp-vectors1 text-q8_0+mmproj-q8_0"
+        // Schema 4: the vectors are named by their version, not by the OpenVINO build that made them.
+        let named = "google/embeddinggemma-2@bfcd298 OpenVINO-vectors1 text-q8_0+mmproj-q8_0"
         #expect(try store.meta("vector_source") == named)
         #expect(try store.meta("fingerprint")?.hasPrefix(named + " | ") == true)
         // Schema 5 (long files finished later, `LongFilesTests`) leaves short ones as they were.

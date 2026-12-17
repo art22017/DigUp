@@ -107,7 +107,7 @@ public final class Searcher {
 
     /// How much finding the query's words counts against meaning (`search`). Code's words count for less: they're
     /// everywhere in code ("app", "running", "location"), and a stretch that shares a few of them beat the one that
-    /// does what the query says (2026-10-09, the real-code eval of 27 queries over DigUp, Sparkle and llama.cpp: 18 → 20
+    /// does what the query says (2026-10-09, the real-code eval of 27 queries over DigUp, Sparkle and OpenVINO: 18 → 20
     /// found first, the top 5 unchanged; the synthetic code eval 40 → 41 of 41; 1.5 changed nothing, 0.5 lost the top 5).
     public static let wordWeight = 2.0
     public static let codeWordWeight = 1.0
@@ -201,7 +201,7 @@ public final class Searcher {
             var focus: Double?
             if isCode {
                 // Where a name is defined is looked for in the first 10 results only: a name used all over a big repo
-                // (ggml_tensor) is in hundreds of stretches of every file that has it (2026-10-09, llama.cpp and two
+                // (ggml_tensor) is in hundreds of stretches of every file that has it (2026-10-09, OpenVINO and two
                 // more repos: 560 → 100 ms a search; the others take 10–50 ms).
                 (segmentID, focus) = try codePlace(file: file, segment: segmentID,
                                                    identifier: rank < 10 ? identifier : nil, query: text, terms: terms,

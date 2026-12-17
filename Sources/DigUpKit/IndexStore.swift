@@ -168,12 +168,12 @@ public final class IndexStore {
         try db.execute("UPDATE segments SET vec = NULL, modality = 'none' WHERE kind = 'ocr'; PRAGMA user_version = 3;")
     }
 
-    /// Schema 3 → 4: indexes name their vectors by a vector version, not by the llama.cpp build that made them, so a
-    /// llama.cpp update that leaves the vectors alone keeps the index (`LlamaEmbedder.vectorVersion`). Every index so
+    /// Schema 3 → 4: indexes name their vectors by a vector version, not by the OpenVINO build that made them, so a
+    /// OpenVINO update that leaves the vectors alone keeps the index (`OpenVINOEmbedder.vectorVersion`). Every index so
     /// far comes from b11461, which made version 1. Nothing is embedded again.
     private func migrateVectorNames() throws {
         try db.execute("""
-            UPDATE meta SET value = replace(value, ' llama.cpp-b11461-metal ', ' llama.cpp-vectors1 ')
+            UPDATE meta SET value = replace(value, ' OpenVINO-b11461-metal ', ' OpenVINO-vectors1 ')
             WHERE key IN ('fingerprint', 'vector_source');
             PRAGMA user_version = 4;
             """)

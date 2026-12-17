@@ -1,6 +1,5 @@
 // Vector math without Accelerate (Linux, Windows): plain loops over SIMD8 lanes. 70,000 vectors score in a few
 // milliseconds either way; `Float16` is a hardware type on x86-64 and arm64 here (it's only missing on Intel Macs).
-#if !canImport(Accelerate)
 extension Vectors {
     /// Converts `count` float16s into float32s.
     static func floats(fromHalf source: UnsafePointer<Float16>, count: Int, to destination: UnsafeMutablePointer<Float>) {
@@ -24,4 +23,3 @@ extension Vectors {
         }
     }
 }
-#endif

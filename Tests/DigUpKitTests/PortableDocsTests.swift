@@ -1,5 +1,4 @@
 // The readers Linux and Windows use for documents (a Mac reads them through Cocoa): what a crafted file does to them.
-#if !canImport(AppKit)
 import CMiniz
 import Foundation
 import Testing
@@ -49,4 +48,3 @@ import Testing
         #expect(RTF.text("{\\rtf1 \\u4294967296?x}") == "x")
     }
 }
-#endif

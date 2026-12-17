@@ -1,7 +1,6 @@
 // SHA-256 where CryptoKit isn't there (Linux, Windows): the way CryptoKit's `SHA256` is used here (`update(data:)`,
 // `finalize()`, `hash(data:)`), for checking downloads against their published checksums. FIPS 180-4, checked against
 // CryptoKit's digests when it was written and by `IndexStoreTests` ("abc", a long file).
-#if !canImport(CryptoKit)
 import Foundation
 
 struct SHA256 {
@@ -89,4 +88,3 @@ struct SHA256 {
 
     private func rotate(_ x: UInt32, _ n: UInt32) -> UInt32 { (x >> n) | (x << (32 - n)) }
 }
-#endif

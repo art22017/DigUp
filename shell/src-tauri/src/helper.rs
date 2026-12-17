@@ -22,7 +22,7 @@ pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<String>,
     pub env: Vec<(String, String)>,
-    /// Where its standard error goes (llama.cpp and the helper write their warnings there).
+    /// Where its standard error goes (OpenVINO and the helper write their warnings there).
     pub log: Option<PathBuf>,
     /// Work in the background (indexing, the download): below the person's own programs for the processor.
     pub background: bool,
@@ -46,17 +46,6 @@ impl Launch {
             // CREATE_NO_WINDOW (no console flashes up), and BELOW_NORMAL_PRIORITY_CLASS for background work.
             command.creation_flags(0x0800_0000 | if self.background { 0x0000_4000 } else { 0 });
         }
-        #[cfg(unix)]
-        if self.background {
-            use std::os::unix::process::CommandExt;
-            // SAFETY: nice() only changes the new process's own priority, between fork and exec.
-            unsafe {
-                command.pre_exec(|| {
-                    libc::nice(10);
-                    Ok(())
-                });
-            }
-        }
         let mut child = command.spawn().map_err(|error| format!("can't start {}: {error}", self.program.display()))?;
         #[cfg(windows)]
         job::add(&child);
@@ -71,8 +60,6 @@ impl Launch {
 pub fn adopt(child: &Child) {
     #[cfg(windows)]
     job::add(child);
-    #[cfg(not(windows))]
-    let _ = child;
 }
 
 /// Before an update's installer replaces the helper's files (Windows, where a running program's files can't be
@@ -332,7 +319,6 @@ impl ModelDownload {
             }
             drop(slot);
             if !ended {
-                // No final word: the helper died (after a finished file, on some Linux systems). What to make of it is
                 // the app's call: the files may all be there.
                 on_event(json!({"event": "stopped"}));
             }
@@ -349,8 +335,6 @@ impl ModelDownload {
     }
 }
 
-/// On Windows the helpers go into a job that closes with this process, so they end even if the shell crashes (on Linux
-/// and macOS the helpers watch their parent themselves: `ParentWatch` in Sources/digup). Their own children follow
 /// them into it.
 #[cfg(windows)]
 mod job {

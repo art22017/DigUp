@@ -1,5 +1,4 @@
 //! What DigUp is doing, in the words the tray, the window and the panel use: the index helper's events and the model's
-//! download turned into one line, a progress and a caveat for results (the Mac app's AppModel and EngineStatus).
 
 use serde_json::{json, Value};
 
@@ -43,7 +42,6 @@ pub struct Status {
 }
 
 impl Status {
-    /// An index-service event (`Sources/digup/IndexService.swift`); events about the code index don't count here.
     pub fn apply(&mut self, event: &Value) {
         if event["code"] == true {
             return;
@@ -176,7 +174,7 @@ impl Status {
             Some("downloading") => {
                 return Some(format!("Matching words only until the model has downloaded ({}%)", (fraction(model) * 100.0) as u64))
             }
-            Some("waiting" | "failed") => return Some("Matching words only: the model isn't downloaded".into()),
+            Some("waiting" | "failed") => return Some("Matching words only: check the NPU and model files".into()),
             _ => {}
         }
         if let Activity::Indexing { done, total } = self.activity {
@@ -227,9 +225,9 @@ impl Status {
 fn download_line(model: &Value) -> Option<String> {
     match model["state"].as_str()? {
         "downloading" => Some(format!("Downloading the model · {}%", (fraction(model) * 100.0) as u64)),
-        "checking" => Some("Checking the model download…".into()),
+        "checking" => Some("Checking Intel NPU…".into()),
         "waiting" => Some("Model download: waiting for the network".into()),
-        "failed" => Some("⚠︎ The model download stopped".into()),
+        "failed" => Some("⚠︎ Intel NPU setup failed".into()),
         _ => None,
     }
 }

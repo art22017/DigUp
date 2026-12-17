@@ -1,6 +1,5 @@
 // Audio and video without AVFoundation (Linux, Windows): ffmpeg decodes, ffprobe measures. They're looked for beside
 // the helper, in $DIGUP_FFMPEG, then on PATH.
-#if !canImport(AVFoundation)
 import Foundation
 
 enum FFmpeg {
@@ -188,4 +187,3 @@ extension VideoExtractor {
         }
     }
 }
-#endif

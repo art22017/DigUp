@@ -1,6 +1,6 @@
 import Foundation
 
-/// Seconds of indexing per unit, measured 2026-10-07 on an M4 Pro with llama.cpp (Q8_0), reading files while the
+/// Seconds of indexing per unit, measured 2026-10-07 on an M4 Pro with OpenVINO (Q8_0), reading files while the
 /// model embeds (a full index of the 365-file testbed: 160 s, per-kind sums below; measured again by indexing on
 /// 2026-10-12, `MeasuredCosts`, the same within 7% but for a chunk of prose, half what it was). Other machines start
 /// from these scaled by a speed check, then go by what indexing measures there (`MeasuredCosts.costs`).

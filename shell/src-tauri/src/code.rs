@@ -1,9 +1,7 @@
-//! The folders code search offers before the person picks their own (the Mac app's CodeFolders.swift): where people
 //! keep repositories.
 
 use std::path::{Path, PathBuf};
 
-/// Home folders that aren't where code is kept (Windows', Linux's and the Mac's).
 const NOT_CODE: [&str; 20] = ["Desktop", "Documents", "Downloads", "Pictures", "Videos", "Music", "Movies", "Public",
                               "Templates", "Library", "Applications", "AppData", "OneDrive", "Contacts", "Favorites",
                               "Links", "Saved Games", "Searches", "3D Objects", "snap"];

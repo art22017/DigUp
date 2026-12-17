@@ -47,11 +47,7 @@ final class Watchdog: @unchecked Sendable {
         StoppedFile(path: path, why: why).write(to: note)
         emit(["event": "error", "message": "watchdog: \(why): \(path ?? "no file being read")"])
         FileHandle.standardError.write(Data("watchdog: \(why): \(path ?? "no file being read")\n".utf8))
-        #if os(Windows)
         exit(StoppedFile.exitCode)
-        #else
-        _exit(StoppedFile.exitCode)
-        #endif
     }
 
     private static func size(_ bytes: UInt64) -> String {
@@ -60,22 +56,7 @@ final class Watchdog: @unchecked Sendable {
 
     /// This process's memory as Activity Monitor counts it: its footprint on a Mac, resident memory on Linux.
     static func footprint() -> UInt64? {
-        #if canImport(Darwin)
-        var info = task_vm_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count)
-            }
-        }
-        return result == KERN_SUCCESS ? info.phys_footprint : nil
-        #elseif os(Linux)
-        guard let statm = try? String(contentsOfFile: "/proc/self/statm", encoding: .utf8),
-              let pages = statm.split(separator: " ").dropFirst().first.flatMap({ UInt64($0) }) else { return nil }
-        return pages * UInt64(getpagesize())
-        #else
         return nil
-        #endif
     }
 }
 

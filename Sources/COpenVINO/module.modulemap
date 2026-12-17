@@ -1,0 +1,1 @@
+module COpenVINO [system] { header "bridge.h" link "digov" export * }

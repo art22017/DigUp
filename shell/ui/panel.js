@@ -1,7 +1,7 @@
-// The search panel of DigUp's Windows and Linux shell (tried out on the Mac first). Every keystroke shows keyword
+
 // results at once (the last word as a prefix); once typing pauses for 120 ms the meaning results replace them (the
 // query was embedded while you typed). Results far weaker than the best are folded under "N weaker matches". The
-// helper (`digup search-service`) does the work; the Mac app's panel (Sources/DigUpApp/SearchPanel.swift) is the
+
 // reference for how it behaves. results.js has what a result says.
 "use strict";
 
@@ -11,8 +11,7 @@ const FIELD_HEIGHT = 56;
 const PANEL_HEIGHT = 480;
 const BIG_HEIGHT = 640;   // the panel at its tallest, for the big preview
 const WEAKER = "\u0000weaker";     // the selectable row that folds and unfolds the weaker matches
-// Wayland: the window fills the screen and this page places the panel (the shell's wayland.rs).
-const fillsScreen = new URLSearchParams(location.search).has("fills");
+
 // A group's name in the window's kind filters.
 const FILTER_OF = { Screenshots: "screenshots", Images: "images", Documents: "documents", Video: "video",
                     Audio: "audio" };
@@ -159,19 +158,7 @@ function openInWindow(kind) {
 /// The panel's height: the window's, or in a window that fills the screen the panel's own, whose place the shell is
 /// told so that only the panel takes the pointer.
 function fit() {
-  if (!fillsScreen) {
-    invoke("panel_height", { height: state.height }).catch(() => {});
-    return;
-  }
-  $panel.style.height = `${state.height}px`;
-  const { left, top, width, height } = $panel.getBoundingClientRect();
-  invoke("panel_area", { x: left, y: top, width, height }).catch(() => {});
-}
-
-if (fillsScreen) {
-  document.documentElement.classList.add("fills-screen");
-  window.addEventListener("resize", fit);
-  fit();
+  invoke("panel_height", { height: state.height }).catch(() => {});
 }
 
 function render() {
@@ -264,7 +251,7 @@ function renderPreview() {
     } else if (state.phase === "codeHint") {
       $preview.append(message("Search your code", "Say what the code does, or type a name that's in it."));
     } else if (state.phase === "words") {
-      // The words are in and the meaning results on their way (as on the Mac): no verdict yet.
+
       const box = element("div", "message");
       box.append(element("span", "", "Searching…"));
       $preview.append(box);
@@ -384,7 +371,6 @@ function renderFooter() {
   $keys.textContent = `↩ Open   ${MOD}↩ Show in ${FILE_MANAGER}   ␣ Preview`;
 }
 
-// MARK: The big preview (Space, as Quick Look on the Mac)
 
 const $big = element("div", "big");
 $big.hidden = true;
@@ -448,7 +434,7 @@ $query.addEventListener("compositionend", () => {
 
 document.addEventListener("keydown", (event) => {
   if (state.composing || event.isComposing) return; // an input method is composing: its keys
-  const modifier = isMac ? event.metaKey : event.ctrlKey;
+  const modifier = event.ctrlKey;
   switch (event.key) {
     case "Escape":
       event.preventDefault();
@@ -510,7 +496,7 @@ tauri.event.listen("helper", ({ payload }) => {
 });
 
 /// Indexing and the model, from the shell: a badge beside the field while results may be incomplete ("Indexing 42%"),
-/// as the Mac's panel has, with its progress as a ring.
+
 function showState(app) {
   state.indexing = app.indexing || null;
   state.hasCode = app.hasCode !== false;
@@ -549,7 +535,7 @@ function report() {
   setTimeout(async () => {
     const big = $preview.querySelector("img, video, audio, .passage");
     const media = big && (big.tagName === "AUDIO" || big.tagName === "VIDEO");
-    // A sound or a video plays through GStreamer on Linux: wait until it has read the file's metadata, or failed.
+
     if (media && big.readyState < 1 && !big.error) {
       await new Promise((resolve) => {
         big.addEventListener("loadedmetadata", resolve, { once: true });

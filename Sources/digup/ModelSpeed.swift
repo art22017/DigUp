@@ -11,7 +11,7 @@ enum ModelSpeed {
     static let baseline = Times(text: 0.026, picture: 0.123, screen: 0.265, frame: 0.067, sound: 0.220)
 
     /// One embedding of each input: a page of text as a document, a picture at a photo's budget (140 tokens), a
-    /// screenshot's (280), a video frame's (70), and a 30 s window of sound. A check times the text, the picture and
+    /// screenshot's (280), a video frame's (70), and a 10 s window of sound. A check times the text, the picture and
     /// the sound; a screenshot and a frame go as the picture does (measured: within 7% of it on an i5-8350U, 20% on
     /// ARM), which spares a slow PC half the check.
     struct Times {
@@ -65,7 +65,7 @@ enum ModelSpeed {
         defer { try? FileManager.default.removeItem(at: folder) }
         let picture = folder.appendingPathComponent("picture.bmp"), sound = folder.appendingPathComponent("sound.wav")
         try bitmap(width: 960, height: 720).write(to: picture)
-        try wave(seconds: 30).write(to: sound)
+        try wave(seconds: 10).write(to: sound)
         let text = Prompts.document(title: "notes.txt", text: page)
 
         func embedded(_ result: [Embedding]) throws -> [Float]? {
@@ -74,7 +74,7 @@ enum ModelSpeed {
         }
         var vectors: [String: [Float]] = [:]
         vectors["text"] = try model.embedTexts([text]).first
-        vectors["picture"] = try embedded(model.embedImages([picture.path], budget: 140))
+        vectors["picture"] = try embedded(model.embedImages([picture.path], budget: 70))
         vectors["sound"] = try embedded(model.embedAudio([sound.path]))
 
         func timed(_ work: () throws -> Void) throws -> Double {
@@ -91,7 +91,7 @@ enum ModelSpeed {
         for _ in 0..<max(1, tries) {
             let before = SystemLoad.sample()
             let seconds = (text: try timed { _ = try model.embedTexts([text]) },
-                           picture: try timed { _ = try embedded(model.embedImages([picture.path], budget: 140)) },
+                           picture: try timed { _ = try embedded(model.embedImages([picture.path], budget: 70)) },
                            sound: try timed { _ = try embedded(model.embedAudio([sound.path])) })
             if let before, let after = SystemLoad.sample() { others.append(SystemLoad.others(from: before, to: after)) }
             best = (min(best.text, seconds.text), min(best.picture, seconds.picture), min(best.sound, seconds.sound))
@@ -125,7 +125,7 @@ enum ModelSpeed {
             let part = min(cost, model)
             return (cost - part + part * here / model) / cost
         }
-        let window = 25.0   // seconds of sound a 30 s window stands for (a window every 25 s)
+        let window = 8.0   // seconds of sound a 10 s window stands for (a window every 8 s)
         let soundtrack = costs.audioSecond, frames = costs.videoSecond - soundtrack
         let video = frames * times.frame / base.frame
             + soundtrack * scaled(soundtrack, model: base.sound / window, here: times.sound / window)

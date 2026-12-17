@@ -1,7 +1,5 @@
 #!/bin/bash
-# Linux and Windows: the C libraries the engine needs where Apple's frameworks aren't there, at pinned versions, laid out
 # in Vendor/ (out of git) as Package.swift expects: SQLite with FTS5 (storage), stb (images), miniz (docx/odt, xlsx/pptx/ods/odp), PDFium
-# (PDF text and page renders; prebuilt by bblanchon/pdfium-binaries). macOS needs none of this. Does nothing when the
 # pinned set is already there. Needs curl, tar and python3 (to unzip); on Windows, Git for Windows' bash.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,9 +11,6 @@ PDFIUM_TAG=chromium/8086
 # Update the version and its hashes together when upgrading a dependency.
 
 case "$(uname -s)-$(uname -m)" in
-  Linux-x86_64) PDFIUM=pdfium-linux-x64 ;;
-  Linux-aarch64) PDFIUM=pdfium-linux-arm64 ;;
-  Darwin-arm64) PDFIUM=pdfium-mac-arm64 ;;
   MINGW*|MSYS*|CYGWIN*) PDFIUM=pdfium-win-x64 ;;
   *) echo "no PDFium build known for $(uname -s)-$(uname -m)"; exit 1 ;;
 esac

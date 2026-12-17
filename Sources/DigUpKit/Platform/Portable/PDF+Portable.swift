@@ -1,6 +1,5 @@
 // PDFs without PDFKit (Linux, Windows): PDFium, Chromium's PDF library, prebuilt (Vendor/pdfium, scripts/fetch-vendor.sh).
 // No OCR here, so a text layer that lost letters stays as it is.
-#if !canImport(PDFKit)
 import CPDFium
 import Foundation
 
@@ -137,4 +136,3 @@ extension Estimator {
         (try? PDFium.withDocument(URL(fileURLWithPath: path)) { Int(FPDF_GetPageCount($0)) }) ?? 1
     }
 }
-#endif

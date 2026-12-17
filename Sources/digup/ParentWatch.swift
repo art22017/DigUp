@@ -9,27 +9,7 @@ import Foundation
 /// It exits with `_exit`, as a kill would: there's no one to report to, and a job cut short is simply done again
 /// (SQLite keeps the index whole; the next helper clears the scratch folder).
 enum ParentWatch {
-    #if os(macOS)
-    nonisolated(unsafe) private static var source: DispatchSourceProcess?
-    #endif
 
     static func start() {
-        #if os(macOS)
-        let parent = getppid()
-        guard parent != 1 else { _exit(0) }   // launchd took it in: the app is gone already
-        let source = DispatchSource.makeProcessSource(identifier: parent, eventMask: .exit,
-                                                      queue: .global(qos: .utility))
-        source.setEventHandler { _exit(0) }
-        source.resume()
-        self.source = source
-        if getppid() != parent { _exit(0) }   // it went before the watch began
-        #elseif os(Linux)
-        let parent = getppid()
-        guard parent != 1 else { _exit(0) }
-        Thread.detachNewThread {
-            while getppid() == parent { Thread.sleep(forTimeInterval: 1) }
-            _exit(0)
-        }
-        #endif
     }
 }

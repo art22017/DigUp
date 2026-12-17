@@ -1,11 +1,7 @@
 import DigUpKit
 import Foundation
 
-/// `digup download-model [--to DIR]`: the model files into DIR (default: DigUp's own Models folder), for shells that
-/// set DigUp up on first launch (the Mac app downloads them itself, with the same `FileFetcher`). A file already in the
-/// Hugging Face cache is copied from there; anything else is downloaded, picking up where an earlier try stopped. Every
-/// file is checked (size, SHA-256) before it gets its name, so a file there is a good one.
-///
+/// Verify bundled assets using the existing download-model event protocol.
 /// JSON lines on stdout:
 ///   {"event":"file","name":…,"bytes":n,"from":"cache|download"}             a file started
 ///   {"event":"progress","name":…,"bytes":n,"total":n,"all_bytes":n,"all_total":n}   at most 5 times a second
@@ -16,6 +12,25 @@ import Foundation
 func downloadModel(_ args: Arguments) throws -> Int32 {
     let folder = args.values["--to"].map(Arguments.folderURL) ?? ModelFiles.installed
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let tokenizer = folder.appendingPathComponent("bpe.bin")
+    if !FileManager.default.fileExists(atPath: tokenizer.path) {
+        let source = ModelFiles.installed.appendingPathComponent("bpe.bin")
+        if source != tokenizer { try FileManager.default.copyItem(at: source, to: tokenizer) }
+    }
+    guard (try? ModelFiles.sha256(of: tokenizer)) == "019b43a76339952448725e674c53a218b3c04a3923430d4d7330c6461cc423e6" else {
+        emit(["event": "error", "message": "Reinstall DigUp to restore the tokenizer."])
+        return 1
+    }
+    for file in ModelFiles.all {
+        let path = folder.appendingPathComponent(file.name)
+        if FileManager.default.fileExists(atPath: path.path) {
+            emit(["event": "verifying", "name": file.name])
+            guard try ModelFiles.sha256(of: path) == file.sha256 else {
+                emit(["event": "error", "message": "Damaged model: " + file.name])
+                return 1
+            }
+        }
+    }
     let missing = ModelFiles.missing(in: folder)
     var done = ModelFiles.totalBytes - missing.reduce(0) { $0 + $1.bytes }
     for file in missing {

@@ -1,7 +1,5 @@
 import Foundation
-#if os(Windows)
 import WinSDK
-#endif
 
 /// How busy this machine's processors are with other programs' work, for the speed check (`ModelSpeed`): it starts once
 /// the machine has settled (just after the model's download a virus scanner reads the new files, and after a login
@@ -17,7 +15,6 @@ enum SystemLoad {
 
     static func sample() -> Sample? {
         let now = Date()
-        #if os(Windows)
         var idle = FILETIME(), kernel = FILETIME(), user = FILETIME()
         var created = FILETIME(), exited = FILETIME(), ownKernel = FILETIME(), ownUser = FILETIME()
         guard GetSystemTimes(&idle, &kernel, &user),
@@ -26,41 +23,8 @@ enum SystemLoad {
         // The kernel's time includes the idle time; both count 100 ns ticks over all processors.
         let total = value(kernel) + value(user)
         return Sample(busy: total - value(idle), total: total, own: (value(ownKernel) + value(ownUser)) / 1e7, time: now)
-        #elseif os(Linux)
-        // The first line of /proc/stat: user nice system idle iowait irq softirq steal (guests are inside user).
-        guard let stat = try? String(contentsOfFile: "/proc/stat", encoding: .utf8),
-              let line = stat.split(separator: "\n").first, line.hasPrefix("cpu ") else { return nil }
-        let fields = line.split(separator: " ").dropFirst().compactMap { Double($0) }
-        guard fields.count >= 5 else { return nil }
-        let idle = fields[3] + fields[4], busy = fields.prefix(8).reduce(0, +) - idle
-        return Sample(busy: busy, total: busy + idle, own: ownSeconds(), time: now)
-        #else
-        var info = host_cpu_load_info_data_t()
-        var count = mach_msg_type_number_t(MemoryLayout<host_cpu_load_info_data_t>.size / MemoryLayout<integer_t>.size)
-        let result = withUnsafeMutablePointer(to: &info) {
-            $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
-                host_statistics(mach_host_self(), HOST_CPU_LOAD_INFO, $0, &count)
-            }
-        }
-        guard result == KERN_SUCCESS else { return nil }
-        let ticks = info.cpu_ticks
-        let busy = Double(ticks.0) + Double(ticks.1) + Double(ticks.3), idle = Double(ticks.2)   // user, system, nice
-        return Sample(busy: busy, total: busy + idle, own: ownSeconds(), time: now)
-        #endif
     }
 
-    #if !os(Windows)
-    private static func ownSeconds() -> Double {
-        var usage = rusage()
-        #if os(Linux)
-        getrusage(__rusage_who_t(RUSAGE_SELF.rawValue), &usage)   // Glibc's RUSAGE_SELF is an enum
-        #else
-        getrusage(RUSAGE_SELF, &usage)
-        #endif
-        func seconds(_ time: timeval) -> Double { Double(time.tv_sec) + Double(time.tv_usec) / 1e6 }
-        return seconds(usage.ru_utime) + seconds(usage.ru_stime)
-    }
-    #endif
 
     /// Processors' worth of work other programs did between two samples (1 is one processor kept busy throughout).
     static func others(from start: Sample, to end: Sample) -> Double {

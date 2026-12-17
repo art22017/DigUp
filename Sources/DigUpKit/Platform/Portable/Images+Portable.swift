@@ -1,6 +1,5 @@
 // Pictures without ImageIO (Linux, Windows): stb_image decodes, stb_image_resize2 scales, stb_image_write encodes
 // (Vendor/stb, scripts/fetch-vendor.sh); what stb can't read goes through ffmpeg.
-#if !canImport(ImageIO)
 import CStb
 import Foundation
 
@@ -174,4 +173,3 @@ struct RGBImage {
         return hash
     }
 }
-#endif

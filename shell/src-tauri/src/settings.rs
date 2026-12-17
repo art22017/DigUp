@@ -1,6 +1,4 @@
 //! What the person chose: the folders DigUp searches, what it skips in them, the hotkey, and whether setup is done. A
-//! JSON file in the app's config folder (%APPDATA%\com.abdurrahim.DigUp on Windows, ~/.config/com.abdurrahim.DigUp on
-//! Linux). Launch arguments (`--roots`, `--hotkey`) stand in for it in dev runs.
 
 use crate::hours::Hours;
 use serde::{Deserialize, Serialize};
@@ -19,8 +17,6 @@ pub struct Settings {
     pub hotkey: String,
     /// Onboarding is done: the shell starts in the tray.
     pub set_up: bool,
-    /// The panel sits centered where the desktop places windows itself (Wayland), in a window that fills the screen.
-    pub center_panel: bool,
     /// Index only between these times of day (hours.rs); the times are kept while it's off.
     pub index_hours_on: bool,
     pub index_hours: Hours,
@@ -35,16 +31,8 @@ pub struct Settings {
     pub window: Option<WindowPlace>,
     /// A click on the tray icon (Windows): "panel" shows the search panel, anything else opens the window.
     pub tray_click: String,
-    /// The daily check for updates was turned off (Settings → General; it's on by default).
-    pub update_checks_off: bool,
-    /// The model runs on the processor even where the graphics card measured faster (Settings → General): for a card
-    /// whose results come back wrong or empty. The helpers get `DIGUP_DEVICE=cpu`.
-    pub processor_only: bool,
-    /// When DigUp last checked for updates (seconds since 1970).
-    pub update_checked: u64,
 }
 
-/// The window's size inside its frame (logical pixels), where it was (physical; Wayland doesn't tell), and whether it
 /// filled the screen.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]

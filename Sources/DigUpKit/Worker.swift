@@ -25,8 +25,8 @@ public struct WorkerInfo: Codable, Sendable {
     public var vectorSource: String { "\(model)@\(revision.prefix(7)) \(runtime) \(dtype)" }
 }
 
-/// The four calls every embedding runtime answers: the model linked into this process (llama.cpp, `LlamaRuntime`), or
-/// a worker process speaking JSON lines (`EmbeddingWorker`: the mlx-vlm reference, or `digup worker`).
+/// The four calls every embedding runtime answers: the model linked into this process (OpenVINO, `OpenVINORuntime`), or
+/// a worker process speaking JSON lines (`EmbeddingWorker`: `digup worker`).
 /// One thread at a time.
 public protocol Embedder: AnyObject {
     var info: WorkerInfo { get }
@@ -52,31 +52,11 @@ public struct WorkerConfig: Sendable {
         self.arguments = arguments
     }
 
-    /// The bundled helper (`digup worker`): EmbeddingGemma 2 on llama.cpp, what the app ships with.
+    /// The bundled helper (`digup worker`): EmbeddingGemma 2 on OpenVINO, what the app ships with.
     public static func helper(_ executable: URL) -> WorkerConfig {
         WorkerConfig(executable: executable, arguments: ["worker"])
     }
 
-    /// The Python mlx-vlm worker in `folder` (the repo's `worker/`): the reference runtime for evals.
-    public static func python(_ folder: URL) throws -> WorkerConfig {
-        let python = folder.appendingPathComponent(".venv/bin/python")
-        guard FileManager.default.isExecutableFile(atPath: python.path) else {
-            throw WorkerError.notFound("worker environment missing; run: uv sync --project \(folder.path)")
-        }
-        let model = "google/embeddinggemma-2"
-        var config = WorkerConfig(executable: python, arguments: [
-            "-I", folder.appendingPathComponent("digup_worker.py").path, "--model", model,
-        ])
-        config.environment["TOKENIZERS_PARALLELISM"] = "false"
-        // Once the model is on disk, nothing should touch the network.
-        if EmbeddingWorker.modelIsCached(model) { config.environment["HF_HUB_OFFLINE"] = "1" }
-        return config
-    }
-
-    /// $DIGUP_WORKER_DIR: a worker folder to use instead of the built-in runtime (mlx-vlm for evals: `worker`).
-    public static func fromEnvironment() throws -> WorkerConfig? {
-        try ProcessInfo.processInfo.environment["DIGUP_WORKER_DIR"].map { try python(URL(fileURLWithPath: $0)) }
-    }
 }
 
 public enum WorkerError: Error, CustomStringConvertible {
@@ -103,7 +83,7 @@ public struct Embedding: Sendable {
 }
 
 /// Talks to a worker process over stdin/stdout, one JSON line each way (the protocol is in
-/// `worker/digup_worker.py`). The model lives in that separate process so its memory goes back to the OS when it
+/// `Sources/digup/WorkerService.swift`). The model lives in that separate process so its memory goes back to the OS when it
 /// exits.
 public final class EmbeddingWorker: Embedder {
     public private(set) var info = WorkerInfo(model: "", revision: "", runtime: "", dtype: "", dim: Vectors.dimension,
@@ -230,11 +210,4 @@ public final class EmbeddingWorker: Embedder {
         return tail.isEmpty ? "" : "; worker log (\(log.path)):\n  \(tail)"
     }
 
-    static func modelIsCached(_ model: String) -> Bool {
-        if FileManager.default.fileExists(atPath: model) { return true }
-        let folder = "models--" + model.replacingOccurrences(of: "/", with: "--")
-        let hub = ProcessInfo.processInfo.environment["HF_HUB_CACHE"]
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/huggingface/hub").path
-        return FileManager.default.fileExists(atPath: "\(hub)/\(folder)/snapshots")
-    }
 }

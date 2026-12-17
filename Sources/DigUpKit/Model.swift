@@ -42,7 +42,7 @@ public struct IndexOptions: Sendable {
     /// eval (2026-10-09) 1,200 and 3,600 both lost to it: shorter cut functions apart, longer blurred them together.
     public var codeStretch = 1800
     /// A bigger source file was made by a program (an amalgamation, data written as code): left out. Hand-written
-    /// files can pass 256 KB (llama.cpp's CPU ops are 426 KB), rarely 1 MB.
+    /// files can pass 256 KB (OpenVINO's CPU ops are 426 KB), rarely 1 MB.
     public var maxCodeBytes = 1 << 20
     /// A notebook's file holds its outputs too (pictures, tables): bigger than this, it isn't read.
     public var maxNotebookBytes = 20 << 20
@@ -58,13 +58,13 @@ public struct IndexOptions: Sendable {
     public var maxPages = 5_000
     public var maxChunks = 5_000           // ~8 million characters
     public var minPageText = 200           // fewer characters than this: embed the rendered page instead
-    public var photoBudget = 140           // vision soft tokens: 70 / 140 / 280 / 560 / 1120
-    public var screenshotBudget = 280
-    public var pageBudget = 280
+    public var photoBudget = 70           // vision soft tokens: 70 / 140 / 280 / 560 / 1120
+    public var screenshotBudget = 70
+    public var pageBudget = 70
     public var frameBudget = 70
     public var frameInterval = 3.0         // seconds between sampled video frames (near-duplicates are dropped)
-    public var audioWindow = 30.0          // the model silently ignores audio past 30 s of one input
-    public var audioHop = 25.0
+    public var audioWindow = 10.0          // the model silently ignores audio past 10 s of one input
+    public var audioHop = 8.0
     public var excludedFolders: [String] = []
     public var excludedExtensions: Set<String> = []
 

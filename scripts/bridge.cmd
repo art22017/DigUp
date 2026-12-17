@@ -1,0 +1,1 @@
+@call scripts\dev.cmd cl /nologo /std:c++17 /MD /O2 /EHsc /LD /I Vendor\openvino\include /I Vendor\stb\include Sources\COpenVINO\bridge.cpp Vendor\openvino\libs\openvino.lib /FoVendor\bridge.obj /link /IMPLIB:Vendor\digov.lib /OUT:shell\src-tauri\helper\digov.dll

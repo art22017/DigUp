@@ -1,5 +1,5 @@
-// What a search result says, for the panel and the window of DigUp's Windows and Linux shell: its place ("p. 3",
-// "0:06"), why it matched, its details line, where it is, and the pictures the helper renders for it. The Mac app's
+
+
 // Results.swift and Previews.swift are the reference for the words.
 "use strict";
 
@@ -8,11 +8,11 @@ const invoke = (command, args) => tauri.core.invoke(command, args);
 const ask = (request) => invoke("ask", { request });
 const fileURL = (path) => tauri.core.convertFileSrc(path);
 
-const isMac = /Mac/.test(navigator.platform);
+
 const isWindows = /Win/.test(navigator.platform);
-const isLinux = /Linux/.test(navigator.platform);
-const MOD = isMac ? "⌘" : "Ctrl+";
-const FILE_MANAGER = isMac ? "Finder" : isWindows ? "Explorer" : "Files";
+
+const MOD = "Ctrl+";
+const FILE_MANAGER = "Explorer";
 // Pictures every web view shows as they are; anything else (HEIC, TIFF, RAW…) comes as JPEG from the helper.
 const SHOWN_AS_IS = new Set(["jpg", "jpeg", "png", "gif", "webp", "bmp"]);
 const GROUP_OF = { screenshot: "Screenshots", image: "Images", pdf: "Documents", doc: "Documents", video: "Video",
@@ -61,7 +61,6 @@ function copyResult(event, hit, navigated) {
   return true;
 }
 
-/// Where a result opens: a PDF's page past the first, a recording's or video's moment past its first second (the Mac
 /// app's Moments).
 function placeToOpen(hit) {
   if (hit.kind === "pdf" && (hit.segment === "page" || hit.segment === "page_image") && hit.loc > 1) {
@@ -75,7 +74,7 @@ function placeToOpen(hit) {
 }
 
 /// The line a code result opens at in an editor: where its stretch of lines is about (the definition a name points
-/// to), else its first line; a notebook at its top (the Mac app's Moments).
+
 function codeLine(hit) {
   return hit.segment === "lines" ? Math.max(1, Math.trunc(hit.focus ?? hit.loc ?? 1)) : 1;
 }
@@ -198,7 +197,6 @@ function highlighted(text, query, more = []) {
   return html.replace(pattern, "<mark>$1</mark>");
 }
 
-/// Up to ~900 characters of a document's passage, from just before the first of the words (the Mac app's Passage).
 function passageAround(text, words) {
   const lower = text.toLowerCase();
   const first = Math.min(...words.map((word) => {

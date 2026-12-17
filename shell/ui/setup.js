@@ -1,15 +1,15 @@
 // DigUp's setup window: what to search and the shortcut, with the model downloading in the background from the moment
-// it opens (the shell starts that), as the Mac app's onboarding does. Folders show what's in them and how long their
+
 // first pass takes (`digup estimate`; the times once the helper has timed this computer with the model), and open to
 // their subfolders. Indexing starts as the folders step is left; the last step shows it going (the download, then the
 // files, with the time left) until Done opens the window. Choose Folders… later is the folders step alone, with Save.
-// `?code`: the folders step for code search (Settings → Code → Add Folders…, as the Mac app's code folder list): folders
+
 // with code, each with the time its code takes to read and its index's size, open to their repositories.
 "use strict";
 
 const tauri = window.__TAURI__;
 const invoke = (command, args) => tauri.core.invoke(command, args);
-const isMac = /Mac/.test(navigator.platform);
+
 const isWindows = /Win/.test(navigator.platform);
 // A first launch that finds code in the home folder also asks about code search, after the folders (`code`).
 let PAGES = ["welcome", "folders", "shortcut", "ready"];
@@ -300,7 +300,6 @@ function roughBytes(count) {
   return `${(count / 1e9).toFixed(1)} GB`;
 }
 
-/// "45 s", "4 min", "1.5 h": the precision an estimate deserves (the Mac app's roughDuration).
 function roughDuration(seconds) {
   if (seconds < 90) return `${Math.round(seconds)} s`;
   if (seconds < 5400) return `${Math.round(seconds / 60)} min`;
@@ -501,18 +500,18 @@ function renderProgress() {
     fraction = model.total ? model.bytes / model.total : 0;
     const rate = downloadRate();
     time = `${Math.floor(fraction * 100)}%` + (rate > 0 && model.total ? ` · about ${roughDuration((model.total - model.bytes) / rate)} left` : "");
-    note = "865 MB, once. DigUp starts reading your files when it's in; until then, search finds files by name.";
+    note = "Checking the bundled OpenVINO models.";
     if (model.problem) note = `${model.problem}; trying again.`;
   } else if (model.state === "waiting") {
     label = "Waiting for the network to download the model";
     busy = true;
   } else if (model.state === "failed") {
-    label = "The model couldn't download";
+    label = "NPU setup failed";
     note = model.message || "";
   } else if (state.measuring) {
-    label = "Checking this computer's speed";
+    label = "Preparing Intel NPU";
     busy = true;
-    note = "DigUp times its model on this computer once, to tell how long indexing takes here.";
+    note = "OpenVINO compiles six models for your NPU. The first run can take several minutes.";
   } else if (state.activity === "indexing" && state.indexing) {
     const { done: count, total } = state.indexing;
     label = "Reading your files";
@@ -612,7 +611,7 @@ function showModel(model) {
     checking: "Checking the model…",
     waiting: "Waiting for the network to download the model",
     ready: "Model ready",
-    failed: `The model couldn't download: ${model.message || "unknown error"}`,
+    failed: `NPU setup failed: ${model.message || "unknown error"}`,
   };
   let text = lines[model.state] || "";
   if (model.state === "downloading") {
@@ -633,22 +632,15 @@ tauri.event.listen("speed", () => {
 // MARK: The shortcut
 
 function showKeys(hotkey) {
-  const keys = isMac ? [...hotkey.replace(/[^⌃⌥⇧⌘]/g, "")].concat(hotkey.replace(/[⌃⌥⇧⌘]/g, "")) : hotkey.split("+");
+  const keys = hotkey.split("+");
   $("keys").replaceChildren(...keys.filter(Boolean).map((key) => element("span", "key", key)));
-  $("reveal-key").textContent = isMac ? "⌘↩" : "Ctrl+↩";
-  $("reveal-text").textContent = isMac ? "shows it in Finder" : isWindows ? "shows it in Explorer" : "shows it in its folder";
+  $("reveal-key").textContent = "Ctrl+↩";
+  $("reveal-text").textContent = "shows it in Explorer";
 }
 
-/// Where the shortcut lives on a desktop that keeps it itself (GNOME, KDE), or the command to give it (other Wayland
 /// desktops).
 function showShortcut(shortcut) {
-  const notes = {
-    gnome: "DigUp adds it to GNOME's keyboard shortcuts. To change it later: Settings → Keyboard → View and Customize " +
-      "Shortcuts → Custom Shortcuts.",
-    kde: "DigUp adds it to KDE's shortcuts. To change it later: System Settings → Shortcuts → DigUp.",
-    by_hand: "This desktop doesn't let apps set their own shortcuts. To open the panel with one, add a shortcut in " +
-      "its keyboard settings that runs:",
-  };
+  const notes = {};
   const note = notes[shortcut?.method];
   $("shortcut-note").hidden = !note;
   $("shortcut-note").textContent = note || "";
@@ -657,7 +649,7 @@ function showShortcut(shortcut) {
   $("change-shortcut").hidden = shortcut?.method !== "grab";
 }
 
-// Where DigUp grabs the shortcut itself (Windows, X11), it can be changed here (shortcut.js).
+// Where DigUp grabs the shortcut itself (Windows), it can be changed here (shortcut.js).
 $("change-shortcut").addEventListener("click", () => {
   $("change-shortcut").hidden = true;
   $("recording").hidden = false;

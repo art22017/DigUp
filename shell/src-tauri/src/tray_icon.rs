@@ -1,7 +1,5 @@
-//! The tray icon: DigUp's logo (Resources/AppIcon/tray.svg and its tray*.png, as the Mac app's menubar shows it). While
 //! the model downloads or files index, the tiles are dimmed and get their color back in a sweep from the top, clockwise,
 //! as far as it has come; while indexing is paused, two bars take the D's place. An update waiting puts a red dot at the
-//! top right, as on the Mac.
 
 use std::f64::consts::TAU;
 use tauri::image::Image;
@@ -34,7 +32,6 @@ pub fn image(look: Look) -> Image<'static> {
     if !look.update {
         return drawn;
     }
-    // The dot, with a gap cut round it so it reads as a dot on the logo and not part of it (the Mac's StatusIcon, at
     // 18 points: a gap 7 across and a dot 4.5 across, centered 3 points in from the top right).
     let (width, height) = (drawn.width(), drawn.height());
     let scale = f64::from(width) / 18.0;

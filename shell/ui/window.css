@@ -1,5 +1,4 @@
-/* The window. Sizes and wording follow the Mac app's search window (Sources/DigUpApp/SearchWindow.swift); the colors
-   are DigUp's (moss and amber) over the system's light or dark, and selection is the usual blue. */
+
 
 :root {
   --amber: #f2a22a;
@@ -22,8 +21,7 @@
   --chip: rgba(79, 128, 88, 0.1);
   --chip-hover: rgba(79, 128, 88, 0.2);
   --leaf-text: #4f8058;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Ubuntu, Cantarell,
-    "Noto Sans", sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
   font-size: 13px;
   color: var(--text);
   color-scheme: light dark;

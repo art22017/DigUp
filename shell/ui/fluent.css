@@ -1,0 +1,44 @@
+/* Windows 11 surfaces, control edges and focus indicators. */
+:root {
+  color-scheme: light dark;
+  --surface: #f3f3f3; --card: #fdfdfd; --text: #1b1b1b; --secondary: #5c5c5c;
+  --accent: #0067c0; --on-accent: white; --line: #00000017; --pane: #ffffff66;
+  --moss: var(--accent); --leaf: var(--accent); --ember: var(--accent);
+  --leaf-text: var(--accent); --link: var(--accent);
+  --selected: #0067c014; --chip: #ffffffaa; --chip-hover: #0000000a;
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --surface: #202020; --card: #2d2d2d; --text: #fafafa; --secondary: #c9c9c9;
+    --accent: #60cdff; --on-accent: #002336; --line: #ffffff18; --pane: #ffffff06;
+    --selected: #ffffff12; --chip: #ffffff0d; --chip-hover: #ffffff17;
+  }
+}
+button, .chip, .key, .keycap, .button, .actions button { border-radius: 4px; }
+button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+button.primary, .button.primary, .actions button.primary, .chip.selected, .big .head button.primary {
+  background: var(--accent); color: var(--on-accent); border-radius: 4px;
+}
+button.primary:hover { opacity: .91; }
+button.primary:active { opacity: .8; }
+h1,h2,h3 { font-family: "Segoe UI Variable Display","Segoe UI",sans-serif; font-weight: 600; }
+#welcome .hero { display: grid; grid-template-columns: 72px 1fr; column-gap: 18px; text-align: left; max-width: 520px; margin:auto; }
+#welcome .icon { grid-row: span 2; width: 72px; height: 72px; filter:none; }
+#welcome h1 { margin:0; }
+#welcome h1 span { font: 600 12px "Segoe UI"; vertical-align: middle; color: var(--accent); padding: 3px 8px; border: 1px solid var(--line); background: var(--card); border-radius: 4px; }
+#welcome .tagline { font-size: 14px; }
+#welcome .features, #welcome .privacy { max-width: 520px; gap: 5px; }
+.features li, .option { padding: 14px 16px; background: var(--card); border: 1px solid var(--line); border-radius: 7px; margin-bottom: 3px; }
+.features .tile { background: none; width: 26px; }
+.features .tile svg { stroke: var(--accent); width: 23px; height: 23px; stroke-width: 1.5; }
+.buttons button { min-width: 112px; min-height: 32px; }
+.tabs { justify-content: flex-start; gap: 10px; }
+.tabs button[aria-selected="true"] { background: var(--selected); color: var(--text); border-radius: 4px; box-shadow: inset 0 -3px var(--accent); }
+.field { border-radius: 5px; background: var(--card); border: 1px solid var(--line); box-shadow: inset 0 -1px var(--secondary); }
+.field:focus-within { box-shadow: inset 0 -2px var(--accent); }
+.glass svg { stroke: var(--secondary); stroke-width: 1.8; }
+.row.selected { background: var(--selected); box-shadow: inset 3px 0 var(--accent); border-radius: 4px; }
+.menu, #panel { border-radius: 8px; border: 1px solid var(--line); }
+.menu button:hover:not(:disabled) { background: var(--selected); color: var(--text); }
+@media (forced-colors: active) { .row.selected, .chip.selected { outline: 2px solid Highlight; } }

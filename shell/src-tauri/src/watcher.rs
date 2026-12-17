@@ -1,7 +1,5 @@
 //! Watching the chosen folders: a change where indexing reads asks the index helper to sync, two seconds after the last
 //! one (a camera import or an unzip is a burst of events); in code search's folders a minute after the code goes quiet
-//! (ten at most), as on the Mac, so the code index doesn't follow every save. `notify` uses ReadDirectoryChangesW on Windows, inotify on
-//! Linux, FSEvents on a Mac. Changes where the crawl never goes are passed over (the engine's `Rules.isWalked`): hidden
 //! folders (a leading dot, or Windows' hidden flag, which AppData has), developer folders, `.noindex` folders, skipped
 //! folders, and DigUp's own index. With a home folder chosen, other apps' caches would ask for a sync every few seconds.
 
@@ -83,11 +81,6 @@ fn hidden(path: &Path) -> bool {
     use std::os::windows::fs::MetadataExt;
     const FILE_ATTRIBUTE_HIDDEN: u32 = 0x2;
     std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.file_attributes() & FILE_ATTRIBUTE_HIDDEN != 0)
-}
-
-#[cfg(not(windows))]
-fn hidden(_: &Path) -> bool {
-    false
 }
 
 #[cfg(test)]

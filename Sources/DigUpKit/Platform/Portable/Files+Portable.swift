@@ -1,12 +1,7 @@
 // File kinds and the file system on Linux and Windows: by extension and POSIX calls, where macOS has Uniform Type
 // Identifiers, the screenshot xattr and iCloud placeholders (Platform/Apple).
-#if !canImport(UniformTypeIdentifiers)
 import Foundation
-#if canImport(Glibc)
-import Glibc
-#elseif os(Windows)
 import WinSDK
-#endif
 
 extension Rules {
     /// What macOS gets from the type system, as extension sets. RAW pictures, which nothing here decodes yet, are still
@@ -64,7 +59,6 @@ enum FileSystem {
         url.hasDirectoryPath && packageExtensions.contains(url.pathExtension.lowercased())
     }
 
-    #if os(Windows)
     /// The file's own facts, without following a link. OneDrive's Files On-Demand placeholders are `dataless` (their
     /// attributes say the contents would be downloaded on read, or on open), and they're never opened here.
     static func info(of path: String) -> FileInfo? {
@@ -103,28 +97,14 @@ enum FileSystem {
                         mtime: (Double(ticks) - 116_444_736_000_000_000) / 10_000_000,   // from 1601, in 100 ns
                         inode: inode, device: device, dataless: dataless)
     }
-    #else
-    /// The file's own facts, without following a link.
-    static func info(of path: String) -> FileInfo? {
-        var info = stat()
-        guard lstat(path, &info) == 0 else { return nil }
-        return FileInfo(isRegular: (UInt32(info.st_mode) & UInt32(S_IFMT)) == UInt32(S_IFREG),
-                        size: Int64(info.st_size),
-                        mtime: Double(info.st_mtim.tv_sec) + Double(info.st_mtim.tv_nsec) / 1e9,
-                        inode: UInt64(info.st_ino), device: UInt64(info.st_dev), dataless: false)
-    }
-    #endif
 
-    #if os(Windows)
     /// The crawl's walk of a folder. Foundation's enumerator on Windows skips the wrong folder's contents after
     /// `skipDescendants()` (2026-10-11, Swift 6.4: skipping one folder emptied a sibling that came before it), so the walk
     /// is `DirectoryWalk` here.
     static func walk(_ root: URL) -> DirectoryWalk? { DirectoryWalk(root) }
-    #endif
 
     /// The folder opens for listing. Cheaper than listing it: a cloud folder's top level can hold thousands of entries.
     static func canList(_ path: String) -> Bool {
-        #if os(Windows)
         let pattern = path.replacingOccurrences(of: "/", with: "\\") + "\\*"
         var found = WIN32_FIND_DATAW()
         let search = pattern.withCString(encodedAs: UTF16.self) {
@@ -133,11 +113,6 @@ enum FileSystem {
         guard let search, search != INVALID_HANDLE_VALUE else { return false }
         FindClose(search)
         return true
-        #else
-        guard let dir = opendir(path) else { return false }
-        closedir(dir)
-        return true
-        #endif
     }
 
     /// git on PATH; none → everything in a folder counts, as on a Mac without it.
@@ -145,23 +120,14 @@ enum FileSystem {
 
     /// A program's file name here: "ffmpeg.exe" on Windows.
     static func program(_ name: String) -> String {
-        #if os(Windows)
         return name + ".exe"
-        #else
-        return name
-        #endif
     }
 
     /// `name` on PATH.
     static func executable(_ name: String) -> String? {
-        #if os(Windows)
         // Windows calls it "Path", and names are case-insensitive.
         let path = ProcessInfo.processInfo.environment.first { $0.key.uppercased() == "PATH" }?.value ?? ""
         let separator: Character = ";"
-        #else
-        let path = ProcessInfo.processInfo.environment["PATH"] ?? "/usr/local/bin:/usr/bin:/bin"
-        let separator: Character = ":"
-        #endif
         for folder in path.split(separator: separator) where !folder.isEmpty {
             let candidate = "\(folder)/\(program(name))"
             if FileManager.default.isExecutableFile(atPath: candidate) { return candidate }
@@ -170,7 +136,6 @@ enum FileSystem {
     }
 }
 
-#if os(Windows)
 /// A depth-first walk with FileManager's enumerator's shape (`nextObject`, `skipDescendants`), where skipping leaves out
 /// exactly the folder just returned. Hidden files (the attribute, or a name starting with a dot, as on a Mac) are left
 /// out, and folders that can't be read are passed over.
@@ -224,5 +189,3 @@ final class DirectoryWalk {
         return entries
     }
 }
-#endif
-#endif

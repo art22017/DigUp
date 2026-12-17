@@ -26,3 +26,7 @@ shell/src-tauri/gen/
 # What scripts/package-*.sh gather for the packages
 shell/src-tauri/helper/
 shell/src-tauri/THIRD-PARTY-NOTICES.txt
+b/
+kit.log
+-manifest.*
+-output.json

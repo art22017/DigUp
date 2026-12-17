@@ -1,7 +1,5 @@
-// DigUp's shell for Windows and Linux (tried out on the Mac first): the tray icon, the hotkey, the search panel, the
 // window, and the setup and settings windows. The work is DigUp's helper, `digup`, run as processes speaking JSON lines
 // (helper.rs): `search-service` answers the panel and the window, `index-service` keeps the index current,
-// `download-model` fetches the model, `estimate` sizes up folders. The Mac app (Sources/DigUpApp) is the reference for
 // behavior.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -17,9 +15,8 @@ mod options;
 mod settings;
 mod status;
 mod tray_icon;
-mod updates;
+
 mod watcher;
-mod wayland;
 
 use helper::{IndexService, Launch, ModelDownload, SearchService};
 use hotkey::Method;
@@ -40,9 +37,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 use watcher::FolderWatcher;
 
 const PANEL_WIDTH: f64 = 780.0;
-/// The panel's window, under one name or the other: made anew when the person turns centering on or off.
 const PANEL: &str = "panel";
-const CENTERED_PANEL: &str = "panel-centered";
 const FIELD_HEIGHT: f64 = 56.0;
 /// The window's label.
 const WINDOW: &str = "main";
@@ -54,11 +49,6 @@ struct Shell {
     settings_path: PathBuf,
     /// How the panel's shortcut reaches DigUp on this desktop (hotkey.rs).
     shortcut: Method,
-    /// The desktop places windows itself (GTK on Wayland), so the panel sits where it puts it unless the person has it
-    /// centered (Settings): its window then fills the screen and the page places the panel (wayland.rs).
-    wayland: bool,
-    /// The panel's window now: PANEL, or CENTERED_PANEL when it fills the screen.
-    panel_label: Mutex<&'static str>,
     search: SearchService,
     index: IndexService,
     model: ModelDownload,
@@ -75,19 +65,12 @@ struct Shell {
     pause_item: Mutex<Option<MenuItem<Wry>>>,
     /// The tray's menu, and the waiting update's line in it with a line under it (while one waits).
     tray_menu: Mutex<Option<Menu<Wry>>>,
-    update_item: Mutex<Option<(MenuItem<Wry>, PredefinedMenuItem<Wry>)>>,
-    /// In-app updates (updates.rs).
-    updates: updates::Updates,
     /// What the tray icon shows now (tray_icon.rs): redrawn only when that changes.
     tray_look: Mutex<Option<tray_icon::Look>>,
-    /// Whether something draws the tray icon (Linux: a StatusNotifier host on the bus), and when that was last asked.
-    #[allow(dead_code)]
-    tray_host: Mutex<Option<(bool, std::time::Instant)>>,
     /// When the search service last reloaded the index (while indexing, at most every few seconds).
     reloaded: Mutex<Instant>,
     /// When the index helper's watchdog ended it lately (on a file whose reading ran away).
     watchdog_stops: Mutex<Vec<Instant>>,
-    /// The window's size inside its frame, as its page last reported it (GTK's own counts its title bar and shadow).
     window_inner: Mutex<Option<(f64, f64)>>,
     /// A search the panel hands the window (its query, and the kind of results to show): taken when the window opens.
     window_search: Mutex<Option<(String, Option<String>)>>,
@@ -135,20 +118,6 @@ impl Shell {
 
     /// The shortcut as people read it: the desktop's, once DigUp's is there (it may have been changed there).
     fn hotkey_text(&self) -> String {
-        #[cfg(target_os = "linux")]
-        match self.shortcut {
-            Method::Gnome => {
-                if let Some(binding) = hotkey::gnome::binding() {
-                    return hotkey::gnome::shown(&binding);
-                }
-            }
-            Method::Kde => {
-                if let Some(key) = hotkey::kde::current() {
-                    return key;
-                }
-            }
-            _ => {}
-        }
         shortcut_text(&self.hotkey())
     }
 
@@ -162,13 +131,10 @@ impl Shell {
         self.launch(download, "model.log")
     }
 
-    /// What every helper gets: where the model is, and `DIGUP_DEVICE=cpu` when the person chose the processor.
+    /// What every helper gets: the bundled ONNX graph directory.
     fn helper_env(&self) -> Vec<(String, String)> {
-        let mut env: Vec<(String, String)> =
+        let env: Vec<(String, String)> =
             self.options.models.iter().map(|models| ("DIGUP_MODELS".to_string(), models.display().to_string())).collect();
-        if self.settings.lock().unwrap().processor_only {
-            env.push(("DIGUP_DEVICE".to_string(), "cpu".to_string()));
-        }
         env
     }
 
@@ -209,20 +175,14 @@ impl Shell {
         self.model_state.lock().unwrap()["state"] == "ready"
     }
 
-    /// The panel sits centered in a window that fills the screen (Settings, on Wayland only).
-    fn centers_panel(&self) -> bool {
-        self.wayland && self.settings.lock().unwrap().center_panel
-    }
 
     /// A dev run: its own index, folders or settings file. It leaves alone what an installed DigUp keeps outside its
-    /// settings (the entry that opens it at login, GNOME's shortcut), which would otherwise point at the dev build.
     fn dev_run(&self) -> bool {
         self.options.index.is_some() || !self.options.roots.is_empty() || self.options.settings.is_some()
     }
 
-    /// DigUp may open at login: not on a Mac (the DigUp app has its own login item) and not in a dev run.
     fn opens_at_login(&self) -> bool {
-        !cfg!(target_os = "macos") && !self.dev_run()
+        !self.dev_run()
     }
 
     /// What the pages show about indexing and the model (status.rs).
@@ -230,7 +190,6 @@ impl Shell {
         let model = self.model_state.lock().unwrap().clone();
         let mut snapshot = self.status.lock().unwrap().snapshot(!self.folders().is_empty(), &model);
         snapshot["hasCode"] = json!(!self.code_folders().is_empty());
-        snapshot["update"] = self.updates.snapshot();
         snapshot
     }
 }
@@ -336,7 +295,6 @@ async fn pick_folders(app: AppHandle) -> Vec<String> {
 }
 
 /// Setup's folders, kept on leaving its folders step (or on Save, choosing folders later): indexing starts on them at
-/// once (once the model is in), while the rest of setup goes on, as on the Mac. `skipped`: folders inside them that
 /// aren't searched.
 #[tauri::command]
 fn apply_setup_folders(app: AppHandle, shell: State<'_, Arc<Shell>>, folders: Vec<String>, skipped: Vec<String>)
@@ -352,7 +310,6 @@ fn apply_setup_folders(app: AppHandle, shell: State<'_, Arc<Shell>>, folders: Ve
 }
 
 /// Setup's last step, Done (indexing has started already): the first time, DigUp opens at login from now on, gets its
-/// shortcut on GNOME, and its window comes up.
 #[tauri::command]
 fn finish_setup(app: AppHandle, shell: State<'_, Arc<Shell>>) -> Result<(), String> {
     let first = !shell.is_set_up();
@@ -361,20 +318,9 @@ fn finish_setup(app: AppHandle, shell: State<'_, Arc<Shell>>) -> Result<(), Stri
         settings.set_up = true;
         settings.save(&shell.settings_path).map_err(|error| format!("can't save the settings: {error}"))?;
     }
-    // The first setup has DigUp open at login (it lives in the tray; Settings turns that off), as the Mac app does.
     if first && shell.opens_at_login() {
         if let Err(error) = app.autolaunch().enable() {
             eprintln!("digup-shell: can't open at login: {error}");
-        }
-        #[cfg(target_os = "linux")]
-        repair_login_entry(&app);
-    }
-    // The first setup adds the shortcut to GNOME's settings; a later one (Choose Folders…) leaves it as the person has
-    // it there.
-    #[cfg(target_os = "linux")]
-    if first && shell.shortcut == Method::Gnome && !shell.dev_run() {
-        if let Err(error) = hotkey::gnome::bind(&shell.hotkey(), &hotkey::toggle_command()) {
-            set_status(&app, &format!("The shortcut couldn't be added to GNOME's settings: {error}"));
         }
     }
     if let Some(window) = app.get_webview_window("setup") {
@@ -421,14 +367,7 @@ fn copy_file(window: tauri::WebviewWindow, path: String) -> Result<(), String> {
     clipboard::copy_file(&window, Path::new(&path)).inspect_err(|error| eprintln!("digup-shell: can't copy {path}: {error}"))
 }
 
-/// A result dragged out of the window (to a file manager, a mail, a chat) on Windows and the Mac: the system's own drag
 /// of the file, with its thumbnail (`icon`, a picture already rendered) or DigUp's icon under the pointer, started while
-/// the button is down. On Linux the page drags it itself (WebKit's drag starts from the press, as Wayland wants).
-#[cfg(target_os = "linux")]
-#[tauri::command]
-fn drag_out() {}
-
-#[cfg(not(target_os = "linux"))]
 #[tauri::command]
 fn drag_out(window: tauri::WebviewWindow, path: String, icon: Option<String>) -> Result<(), String> {
     let file = PathBuf::from(if cfg!(windows) { path.replace('/', "\\") } else { path });
@@ -484,17 +423,6 @@ fn panel_height(app: AppHandle, height: f64) {
     }
 }
 
-/// Where the page drew the panel in a window that fills the screen (wayland.rs): only there does it take the pointer.
-#[tauri::command]
-fn panel_area(app: AppHandle, x: f64, y: f64, width: f64, height: f64) {
-    #[cfg(target_os = "linux")]
-    if let Some(panel) = panel_window(&app) {
-        let area = (x.floor() as i32, y.floor() as i32, width.ceil() as i32, height.ceil() as i32);
-        wayland::set_area(&panel, area);
-    }
-    #[cfg(not(target_os = "linux"))]
-    let _ = (app, x, y, width, height);
-}
 
 /// Debug runs: the query the panel types in when it loads (with setup, it comes later as a "debug-query" event).
 #[tauri::command]
@@ -509,6 +437,7 @@ fn debug_query(shell: State<'_, Arc<Shell>>) -> Option<String> {
 #[tauri::command]
 fn debug_report(app: AppHandle, shell: State<'_, Arc<Shell>>, report: Value) {
     println!("{report}");
+    if shell.options.debug_quit { if let Some(folder) = &shell.options.index { let _ = std::fs::write(folder.join("ui-report.json"),report.to_string()); } }
     if shell.options.debug_quit {
         quit(&app);
     }
@@ -523,7 +452,7 @@ fn window_info(shell: State<'_, Arc<Shell>>) -> Value {
     let search = shell.window_search.lock().unwrap().take();
     json!({
         "folders": shell.folders(),
-        "hotkey": (shell.shortcut != Method::ByHand).then(|| shell.hotkey_text()),
+        "hotkey": shell.hotkey_text(),
         "state": shell.snapshot(),
         "search": search.map(|(query, kind)| json!({"query": query, "kind": kind})),
         "hasCode": !shell.code_folders().is_empty(),
@@ -616,13 +545,7 @@ fn main() {
             std::process::exit(2);
         }
     };
-    // A desktop shortcut's `--toggle` while DigUp runs goes to it before this process starts GTK (hotkey.rs).
-    #[cfg(target_os = "linux")]
-    if options.toggle && hotkey::hand_over() {
-        return;
-    }
     let app = tauri::Builder::default()
-        // A second launch (DigUp opened again from the app grid or the Start menu) shows the window, as on the Mac; a
         // desktop shortcut's `--toggle` shows or hides the panel. The window is made once the second launch's message
         // has been answered: on Windows it comes as a message the other process waits on.
         .plugin(tauri_plugin_single_instance::init(|app, args, _| {
@@ -634,7 +557,6 @@ fn main() {
         }))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_dialog::init())
-        .plugin(tauri_plugin_updater::Builder::new().build())
         // The launch at login says so: DigUp then waits in the tray instead of showing its window.
         .plugin(tauri_plugin_autostart::init(tauri_plugin_autostart::MacosLauncher::LaunchAgent, Some(vec!["--at-login"])))
         .plugin(
@@ -649,21 +571,18 @@ fn main() {
         .setup(move |app| setup(app, options))
         .invoke_handler(tauri::generate_handler![
             ask, estimate, setup_info, pick_folders, apply_setup_folders, finish_setup, open_path, open_code, reveal, hide_panel, panel_height,
-            panel_area, settings_info, set_open_at_login, set_center_panel, set_processor_only, debug_query, debug_report, window_info,
+            settings_info, set_open_at_login, debug_query, debug_report, window_info,
             app_state, open_window, open_settings, choose_folders, index_now, quit_app, close_window, pause_indexing,
             remove_folder, set_skipped, set_skip_types, set_index_hours, code_setup_info, set_code_folders, choose_code_folders,
             remove_code_folder, turn_off_code, set_code_editor, window_resized, copy_file, drag_out, set_hotkey, hold_hotkey,
-            set_tray_click, check_for_updates, offer_update, set_update_checks, open_licenses
+            set_tray_click, open_licenses
         ])
         .build(tauri::generate_context!())
         .expect("DigUp couldn't start");
     app.run(|app, event| match event {
         tauri::RunEvent::Exit => {
             stop_helpers(app);
-            #[cfg(target_os = "linux")]
-            if app.state::<Arc<Shell>>().shortcut == Method::Kde {
-                hotkey::kde::stop();
-            }
+            helper::end_all();
         }
         // Closing the last window isn't quitting: DigUp lives in the tray.
         tauri::RunEvent::ExitRequested { code: None, api, .. } => api.prevent_exit(),
@@ -672,11 +591,9 @@ fn main() {
 }
 
 fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::error::Error>> {
-    #[cfg(target_os = "macos")]
-    app.set_activation_policy(tauri::ActivationPolicy::Accessory); // the menu bar only, no Dock icon
 
     let handle = app.handle().clone();
-    let logs = app.path().app_log_dir()?;
+    let logs = match &options.index { Some(index) => index.join("logs"), None => app.path().app_log_dir()? };
     std::fs::create_dir_all(&logs)?;
     let settings_path = match &options.settings {
         Some(path) => path.clone(),
@@ -730,8 +647,6 @@ fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::erro
         settings: Mutex::new(settings),
         settings_path,
         shortcut: hotkey::method(),
-        wayland: wayland::active(),
-        panel_label: Mutex::new(PANEL),
         search,
         index,
         model,
@@ -743,10 +658,7 @@ fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::erro
         index_item: Mutex::new(None),
         pause_item: Mutex::new(None),
         tray_menu: Mutex::new(None),
-        update_item: Mutex::new(None),
-        updates: updates::Updates::default(),
         tray_look: Mutex::new(None),
-        tray_host: Mutex::new(None),
         reloaded: Mutex::new(Instant::now()),
         watchdog_stops: Mutex::default(),
         window_inner: Mutex::new(None),
@@ -764,8 +676,7 @@ fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::erro
         delete_code_index(&shell);
     }
 
-    make_panel(&handle, shell.centers_panel())?;
-    // No tray (a session without a taskbar, a Linux desktop without one): the hotkey and the panel still work.
+    make_panel(&handle)?;
     if let Err(error) = make_tray(&handle, &shell) {
         eprintln!("digup-shell: no tray icon: {error}");
     }
@@ -777,23 +688,9 @@ fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::erro
                 eprintln!("digup-shell: can't use {hotkey} as the shortcut: {error}");
             }
         }
-        // GNOME runs DigUp's custom shortcut (added at setup); its command follows DigUp when DigUp moves.
-        #[cfg(target_os = "linux")]
-        Method::Gnome if shell.is_set_up() && !shell.dev_run() => hotkey::gnome::refresh(&hotkey::toggle_command()),
-        // KDE signals DigUp while it runs.
-        #[cfg(target_os = "linux")]
-        Method::Kde => {
-            let pressed = handle.clone();
-            if let Err(error) = hotkey::kde::listen(&shell.hotkey(), move || toggle_panel(&pressed)) {
-                set_status(&handle, &format!("The shortcut couldn't be added to KDE's settings: {error}"));
-                eprintln!("digup-shell: can't add the shortcut to KDE's: {error}");
-            }
-        }
-        _ => {}
     }
 
     // The search service starts now (the first search is then quick); the model is checked (and fetched if it's
-    // missing: on first launch that runs while setup is open, as on the Mac); indexing waits for both.
     let warm = shell.clone();
     let counted = handle.clone();
     tauri::async_runtime::spawn(async move {
@@ -835,15 +732,12 @@ fn setup(app: &mut tauri::App, options: Options) -> Result<(), Box<dyn std::erro
         }
     }
     watch_hours(&handle);
-    updates::start(&handle);
     // The entry that opens DigUp at login is written again: it follows DigUp if it moved, and older ones didn't say
     // `--at-login`.
     if shell.opens_at_login() && app.autolaunch().is_enabled().unwrap_or(false) {
         if let Err(error) = app.autolaunch().enable() {
             eprintln!("digup-shell: can't renew opening at login: {error}");
         }
-        #[cfg(target_os = "linux")]
-        repair_login_entry(app);
     }
     Ok(())
 }
@@ -971,18 +865,15 @@ fn quit(app: &AppHandle) {
 
 // MARK: Windows
 
-/// The panel's window, hidden: fitted to the panel, or filling the screen with the panel centered in it.
-fn make_panel(app: &AppHandle, centered: bool) -> tauri::Result<()> {
-    let (label, page) = if centered { (CENTERED_PANEL, "index.html?fills") } else { (PANEL, "index.html") };
-    let panel = WebviewWindowBuilder::new(app, label, WebviewUrl::App(page.into()))
+fn make_panel(app: &AppHandle) -> tauri::Result<()> {
+    let panel = WebviewWindowBuilder::new(app, PANEL, WebviewUrl::App("index.html".into()))
         .title("DigUp")
         .inner_size(PANEL_WIDTH, FIELD_HEIGHT)
         .decorations(false)
         .transparent(true)
         .shadow(true)
-        // GTK 3 makes a window that can't be resized at least 200 px tall when its content has no height of its own (a
         // web view's), so the field alone wouldn't fit; resizable, it takes the size asked for. It has no edges to drag.
-        .resizable(cfg!(target_os = "linux"))
+        .resizable(false)
         .maximizable(false)
         .minimizable(false)
         .always_on_top(true)
@@ -990,11 +881,6 @@ fn make_panel(app: &AppHandle, centered: bool) -> tauri::Result<()> {
         .skip_taskbar(true)
         .visible(false)
         .build()?;
-    #[cfg(target_os = "linux")]
-    if centered {
-        wayland::track(&panel);
-    }
-    *app.state::<Arc<Shell>>().panel_label.lock().unwrap() = label;
     let app = app.clone();
     panel.on_window_event(move |event| {
         // Like Spotlight: it steps away when you click elsewhere.
@@ -1008,25 +894,7 @@ fn make_panel(app: &AppHandle, centered: bool) -> tauri::Result<()> {
 }
 
 fn panel_window(app: &AppHandle) -> Option<tauri::WebviewWindow> {
-    let label = *app.state::<Arc<Shell>>().panel_label.lock().unwrap();
-    app.get_webview_window(label)
-}
-
-/// Settings turned centering on or off: the panel's window is made the other way (a window can't change between the
-/// two), then the old one goes.
-fn remake_panel(app: &AppHandle) {
-    let shell = app.state::<Arc<Shell>>().inner().clone();
-    let old = panel_window(app);
-    if old.as_ref().is_some_and(|panel| (panel.label() == CENTERED_PANEL) == shell.centers_panel()) {
-        return;
-    }
-    if let Err(error) = make_panel(app, shell.centers_panel()) {
-        eprintln!("digup-shell: can't make the panel: {error}");
-        return;
-    }
-    if let Some(old) = old {
-        let _ = old.destroy();
-    }
+    app.get_webview_window(PANEL)
 }
 
 fn show_panel(app: &AppHandle) {
@@ -1037,11 +905,7 @@ fn show_panel(app: &AppHandle) {
         return;
     }
     let Some(panel) = panel_window(app) else { return };
-    // On the screen with the pointer, centered, a fifth of the way down: the page puts it there in a window that fills
-    // the screen (GTK keeps the window maximized while it's hidden). Elsewhere on Wayland the desktop places it.
-    if panel.label() == CENTERED_PANEL {
-        let _ = panel.maximize();
-    } else if let Ok(pointer) = app.cursor_position() {
+    if let Ok(pointer) = app.cursor_position() {
         if let Ok(Some(screen)) = app.monitor_from_point(pointer.x, pointer.y) {
             let width = (PANEL_WIDTH * screen.scale_factor()) as i32;
             let x = screen.position().x + (screen.size().width as i32 - width) / 2;
@@ -1136,7 +1000,7 @@ fn remember_place(window: &tauri::WebviewWindow) {
         if let Some((width, height)) = reported.or_else(measured) {
             (place.width, place.height) = (width, height);
         }
-        if !shell.wayland {
+        {
             if let Ok(position) = window.outer_position() {
                 (place.x, place.y) = (Some(position.x), Some(position.y));
             }
@@ -1218,12 +1082,8 @@ fn settings_info(app: AppHandle, shell: State<'_, Arc<Shell>>) -> Value {
     json!({
         "openAtLogin": shell.opens_at_login() && app.autolaunch().is_enabled().unwrap_or(false),
         "canOpenAtLogin": shell.opens_at_login(),
-        "centered": shell.settings.lock().unwrap().center_panel,
-        "processorOnly": settings.processor_only,
-        // Windows' tray reports clicks (Linux's open the menu, a Mac's too).
         "canChooseTrayClick": cfg!(windows),
         "trayClick": if settings.tray_click == "panel" { "panel" } else { "window" },
-        "canCenter": shell.wayland,
         "hotkey": shell.hotkey_text(),
         "shortcut": {"method": shell.shortcut.name(), "command": hotkey::toggle_command()},
         "folders": shell.folders(),
@@ -1241,8 +1101,6 @@ fn settings_info(app: AppHandle, shell: State<'_, Arc<Shell>>) -> Value {
                 .collect::<Vec<_>>(),
         },
         "state": shell.snapshot(),
-        "updateChecks": !settings.update_checks_off,
-        "installsUpdates": updates::installs_itself(),
         "version": app.package_info().version.to_string(),
         "licenses": licenses_file(&app).is_some(),
         "debug": shell.options.debug_settings,
@@ -1257,13 +1115,7 @@ fn storage(shell: &Shell) -> Value {
         ["", "-wal", "-shm"].iter().filter_map(|end| std::fs::metadata(index.join(format!("{name}{end}"))).ok()).map(|file| file.len()).sum()
     };
     let models = shell.options.models.clone().or_else(|| {
-        if cfg!(windows) {
-            std::env::var_os("LOCALAPPDATA").map(|local| PathBuf::from(local).join("DigUp").join("Models"))
-        } else {
-            let data = std::env::var_os("XDG_DATA_HOME").filter(|value| !value.is_empty()).map(PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|home| PathBuf::from(home).join(".local/share")));
-            data.map(|data| data.join("digup").join("Models"))
-        }
+        shell.options.helper.parent().map(|dir| dir.join("models"))
     });
     json!({
         "index": index.as_ref().map(|folder| folder.display().to_string()),
@@ -1289,7 +1141,6 @@ fn hold_hotkey(app: AppHandle, shell: State<'_, Arc<Shell>>, held: bool) {
     }
 }
 
-/// Settings → General: a new shortcut for the panel, where DigUp grabs it itself (Windows, X11; GNOME and KDE keep it in
 /// their own settings). The new one is registered before the old one goes, so one another app holds is refused and the
 /// old one stays. Returns the shortcut as it's shown.
 #[tauri::command]
@@ -1435,25 +1286,6 @@ fn set_tray_click(shell: State<'_, Arc<Shell>>, click: String) -> Result<(), Str
     settings.save(&shell.settings_path).map_err(|error| format!("can't save the settings: {error}"))
 }
 
-/// Check for Updates… (the tray, the window's ⋯, Settings): the answer is shown, and an update found is offered.
-#[tauri::command]
-async fn check_for_updates(app: AppHandle) {
-    updates::check(&app, true).await;
-}
-
-/// "Update to DigUp X…" (the tray, the window's status bar and ⋯): what's new, then Install and Restart.
-#[tauri::command]
-fn offer_update(app: AppHandle) {
-    updates::offer(&app);
-}
-
-/// Settings → General: "Check for updates automatically".
-#[tauri::command]
-fn set_update_checks(shell: State<'_, Arc<Shell>>, on: bool) -> Result<(), String> {
-    let mut settings = shell.settings.lock().unwrap();
-    settings.update_checks_off = !on;
-    settings.save(&shell.settings_path).map_err(|error| format!("can't save the settings: {error}"))
-}
 
 /// Settings → Code: the editor code results open in (an editor's id, or "default" for the file's default app).
 #[tauri::command]
@@ -1516,89 +1348,13 @@ fn set_open_at_login(app: AppHandle, shell: State<'_, Arc<Shell>>, on: bool) -> 
     }
     let autolaunch = app.autolaunch();
     (if on { autolaunch.enable() } else { autolaunch.disable() }).map_err(|error| error.to_string())?;
-    #[cfg(target_os = "linux")]
-    if on {
-        repair_login_entry(&app);
-    }
     Ok(())
 }
 
-/// An AppImage unpacked with `--appimage-extract` and started through its AppRun has no $APPIMAGE, so the login entry
-/// the autostart plugin writes names the inner binary. Started that way at login, WebKit can't find its helper
-/// programs (their path is relative to the folder AppRun changes into) and DigUp dies before showing anything. The
-/// entry is made to run AppRun instead.
-#[cfg(target_os = "linux")]
-fn repair_login_entry<M: Manager<Wry>>(app: &M) {
-    if std::env::var_os("APPIMAGE").is_some() {
-        return;
-    }
-    let Some(appdir) = std::env::var_os("APPDIR") else { return };
-    let apprun = PathBuf::from(appdir).join("AppRun");
-    if !apprun.is_file() {
-        return;
-    }
-    let Ok(config) = app.path().config_dir() else { return };
-    let path = config.join("autostart").join(format!("{}.desktop", app.package_info().name));
-    let Ok(text) = std::fs::read_to_string(&path) else { return };
-    let fixed = with_exec(&text, &format!("\"{}\" --at-login", apprun.display()));
-    if fixed != text {
-        if let Err(error) = std::fs::write(&path, fixed) {
-            eprintln!("digup-shell: can't fix the login entry: {error}");
-        }
-    }
-}
 
-/// A desktop entry with its Exec line replaced.
-#[cfg(any(target_os = "linux", test))]
-fn with_exec(text: &str, exec: &str) -> String {
-    let mut lines: Vec<String> = text
-        .lines()
-        .map(|line| if line.starts_with("Exec=") { format!("Exec={exec}") } else { line.to_string() })
-        .collect();
-    lines.push(String::new());
-    lines.join("\n")
-}
 
-/// The model on the processor from now on (the running search service and indexing helper are ended; they start
-/// again with the new environment when next needed).
-#[tauri::command]
-fn set_processor_only(app: AppHandle, shell: State<'_, Arc<Shell>>, on: bool) -> Result<(), String> {
-    {
-        let mut settings = shell.settings.lock().unwrap();
-        settings.processor_only = on;
-        settings.save(&shell.settings_path).map_err(|error| format!("can't save the settings: {error}"))?;
-    }
-    shell.search.stop();
-    shell.index.stop();
-    later(&app, run_index);
-    Ok(())
-}
-
-#[tauri::command]
-fn set_center_panel(app: AppHandle, shell: State<'_, Arc<Shell>>, on: bool) -> Result<(), String> {
-    {
-        let mut settings = shell.settings.lock().unwrap();
-        settings.center_panel = on;
-        settings.save(&shell.settings_path).map_err(|error| format!("can't save the settings: {error}"))?;
-    }
-    later(&app, remake_panel);
-    Ok(())
-}
-
-/// "CommandOrControl+Shift+Space" as people read it here: "Ctrl+Shift+Space", or "⇧⌘Space" on a Mac.
 fn shortcut_text(accelerator: &str) -> String {
     let parts: Vec<&str> = accelerator.split('+').collect();
-    if cfg!(target_os = "macos") {
-        let mut text = String::new();
-        for (name, sign) in [("Ctrl", "⌃"), ("Control", "⌃"), ("Alt", "⌥"), ("Option", "⌥"), ("Shift", "⇧"),
-                             ("CommandOrControl", "⌘"), ("CmdOrCtrl", "⌘"), ("Cmd", "⌘"), ("Command", "⌘"),
-                             ("Super", "⌘")] {
-            if parts.iter().any(|part| part.eq_ignore_ascii_case(name)) && !text.contains(sign) {
-                text.push_str(sign);
-            }
-        }
-        return text + parts.last().copied().unwrap_or_default();
-    }
     parts
         .iter()
         .map(|part| match *part {
@@ -1622,12 +1378,11 @@ fn make_tray(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
     let index = MenuItem::with_id(app, "index", "Index Now", true, None::<&str>)?;
     let pause = MenuItem::with_id(app, "pause", "Pause Indexing", true, None::<&str>)?;
     let settings = MenuItem::with_id(app, "settings", "Settings…", true, None::<&str>)?;
-    let check = MenuItem::with_id(app, "check", "Check for Updates…", true, None::<&str>)?;
     let quit_item = MenuItem::with_id(app, "quit", "Quit DigUp", true, None::<&str>)?;
     let separator = PredefinedMenuItem::separator(app)?;
     let menu = Menu::with_items(
         app,
-        &[&status, &separator, &search, &open, &folders, &index, &pause, &settings, &check,
+        &[&status, &separator, &search, &open, &folders, &index, &pause, &settings,
           &PredefinedMenuItem::separator(app)?, &quit_item],
     )?;
     // DigUp's logo, in its colors (tray_icon.rs).
@@ -1637,7 +1392,7 @@ fn make_tray(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
         .icon(tray_icon::image(look))
         .tooltip("DigUp")
         .menu(&menu)
-        .show_menu_on_left_click(cfg!(target_os = "macos"))
+        .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "search" => show_panel(app),
             "open" => show_window_or_setup(app),
@@ -1652,20 +1407,14 @@ fn make_tray(app: &AppHandle, shell: &Arc<Shell>) -> tauri::Result<()> {
             "settings" => later(app, |app| {
                 let _ = show_settings(app);
             }),
-            "update" => updates::offer(app),
-            "check" => {
-                let app = app.clone();
-                tauri::async_runtime::spawn(async move { updates::check(&app, true).await });
-            }
             "quit" => quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
-            // Windows (and trays on Linux that report clicks): a click opens DigUp's window, as a click on an app's
             // tray icon does there, or shows the search panel if the person chose that (Settings → General); the menu
             // is on the other button.
             if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = event {
-                if !cfg!(target_os = "macos") {
+                {
                     let app = tray.app_handle();
                     if app.state::<Arc<Shell>>().settings.lock().unwrap().tray_click == "panel" {
                         toggle_panel(app);
@@ -1715,7 +1464,6 @@ fn held_now(app: &AppHandle) {
 }
 
 /// Pause Indexing stops the index helper (what it was reading is read again later) and starts none until Resume; search
-/// goes on. As on the Mac, a new launch isn't paused.
 fn set_paused(app: &AppHandle, paused: bool) {
     let shell = app.state::<Arc<Shell>>().inner().clone();
     shell.status.lock().unwrap().paused = paused;
@@ -1752,12 +1500,11 @@ fn changed(app: &AppHandle) {
         let _ = pause.set_text(if snapshot["paused"] == true { "Resume Indexing" } else { "Pause Indexing" });
         let _ = pause.set_enabled(folders);
     }
-    update_line(app, &shell);
     // The ring when it moves a step, the bars when paused, a dot while an update waits.
     let look = tray_icon::Look::new(snapshot["progress"].as_f64(), snapshot["paused"] == true)
         .with_update(!snapshot["update"].is_null());
     let mut shown = shell.tray_look.lock().unwrap();
-    if shown.is_some() && *shown != Some(look) && tray_host_present(&shell) {
+    if shown.is_some() && *shown != Some(look) {
         if let Some(tray) = app.tray_by_id("digup") {
             if tray.set_icon(Some(tray_icon::image(look))).is_ok() {
                 *shown = Some(look);
@@ -1768,65 +1515,8 @@ fn changed(app: &AppHandle) {
     let _ = app.emit("state", snapshot);
 }
 
-/// Whether something will draw the tray icon. On Linux libappindicator needs a StatusNotifier host (a bar with a
 /// tray); without one (Hyprland without a bar's tray, a bare session) every redraw logs a Gtk-CRITICAL, so the icon is
 /// left as it is until a host shows up, asked again every 30 s. Elsewhere there's always one.
-fn tray_host_present(shell: &Shell) -> bool {
-    #[cfg(target_os = "linux")]
-    {
-        let mut known = shell.tray_host.lock().unwrap();
-        if let Some((present, asked)) = *known {
-            if present || asked.elapsed() < std::time::Duration::from_secs(30) {
-                return present;
-            }
-        }
-        let present = (|| -> zbus::Result<bool> {
-            let connection = zbus::blocking::Connection::session()?;
-            let bus = zbus::blocking::fdo::DBusProxy::new(&connection)?;
-            Ok(bus.name_has_owner("org.kde.StatusNotifierWatcher".try_into()?)?)
-        })()
-        .unwrap_or(true);   // can't tell: draw as before
-        if known.map_or(true, |(was, _)| was != present) {
-            eprintln!("digup-shell: tray host {}", if present { "found" } else { "not found: the icon isn't redrawn" });
-        }
-        *known = Some((present, std::time::Instant::now()));
-        present
-    }
-    #[cfg(not(target_os = "linux"))]
-    {
-        let _ = shell;
-        true
-    }
-}
-
-/// The waiting update's line in the tray menu, under the status line: added when one is found, its words following the
-/// download, gone when there's none.
-fn update_line(app: &AppHandle, shell: &Shell) {
-    let menu = shell.tray_menu.lock().unwrap();
-    let Some(menu) = menu.as_ref() else { return };
-    let mut shown = shell.update_item.lock().unwrap();
-    match (shell.updates.menu_text(), shown.as_ref()) {
-        (Some((text, enabled)), Some((item, _))) => {
-            let _ = item.set_text(text);
-            let _ = item.set_enabled(enabled);
-        }
-        (Some((text, enabled)), None) => {
-            let made = MenuItem::with_id(app, "update", text, enabled, None::<&str>)
-                .and_then(|item| Ok((item, PredefinedMenuItem::separator(app)?)));
-            if let Ok((item, line)) = made {
-                if menu.insert(&item, 2).is_ok() && menu.insert(&line, 3).is_ok() {
-                    *shown = Some((item, line));
-                }
-            }
-        }
-        (None, Some((item, line))) => {
-            let _ = menu.remove(item);
-            let _ = menu.remove(line);
-            *shown = None;
-        }
-        (None, None) => {}
-    }
-}
 
 // MARK: The helpers' events
 
@@ -1855,8 +1545,7 @@ fn index_event(app: &AppHandle, event: Value) {
             let shell = app.state::<Arc<Shell>>();
             if let Some(query) = &shell.options.debug_query {
                 if shell.options.debug_setup && !shell.debug_query_sent.swap(true, Ordering::SeqCst) {
-                    let label = *shell.panel_label.lock().unwrap();
-                    let _ = app.emit_to(label, "debug-query", query.clone());
+                    let _ = app.emit_to(PANEL, "debug-query", query.clone());
                 }
             }
         }
@@ -1870,7 +1559,6 @@ fn index_event(app: &AppHandle, event: Value) {
 
 /// The index helper ended by itself (helper.rs's "ended"). A sync asked of it as it was leaving (it exits a minute after
 /// it's done) still has to happen; its watchdog's exit (75: a file whose reading ran away, which the next helper skips)
-/// starts another, though not over and over if something else is wrong (as the Mac app's `Engine.helperExited`).
 fn index_ended(app: &AppHandle, event: &Value) {
     const STOPPED_ON_FILE: i64 = 75;
     let shell = app.state::<Arc<Shell>>().inner().clone();
@@ -1912,12 +1600,11 @@ fn model_event(app: &AppHandle, event: Value) {
         }
         "error" => json!({"state": "failed", "message": event["message"]}),
         // The helper ended without saying done or why. The files may all be there (it died after the last one on
-        // some Linux systems before 0.7.0-beta.2): run it once more, which verifies them and says done, or goes on.
         "stopped" => {
             if !shell.model_rerun.swap(true, Ordering::SeqCst) && shell.model.run(&shell.download_launch()).is_ok() {
                 json!({"state": "checking"})
             } else {
-                json!({"state": "failed", "message": "the download stopped"})
+                json!({"state": "failed", "message": "NPU verification stopped"})
             }
         }
         _ => return,
@@ -1932,13 +1619,8 @@ fn model_event(app: &AppHandle, event: Value) {
 }
 
 /// Once the model is in: this computer's speed with the model (`digup speed --model --if-needed`: once, kept beside
-/// the index; estimates on Linux and Windows go by it until indexing has measured enough itself), then indexing.
 fn measure_then_index(app: &AppHandle) {
     let shell = app.state::<Arc<Shell>>().inner().clone();
-    // A Mac times itself without the model (Metal, and Vision for the OCR that indexing runs there).
-    if cfg!(target_os = "macos") {
-        return run_index(app);
-    }
     if shell.measuring.swap(true, Ordering::SeqCst) {
         return;
     }
@@ -2014,14 +1696,4 @@ fn reload(app: &AppHandle, now: bool) {
             println!("search: reload {reply:?}");
         }
     });
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn login_entry_exec_is_replaced() {
-        let entry = "[Desktop Entry]\nType=Application\nExec=/home/me/.local/opt/digup/usr/bin/digup-shell --at-login\nName=DigUp\n";
-        let fixed = super::with_exec(entry, "\"/home/me/.local/opt/digup/AppRun\" --at-login");
-        assert_eq!(fixed, "[Desktop Entry]\nType=Application\nExec=\"/home/me/.local/opt/digup/AppRun\" --at-login\nName=DigUp\n");
-    }
 }

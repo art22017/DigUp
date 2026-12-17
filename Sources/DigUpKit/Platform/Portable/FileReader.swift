@@ -1,7 +1,6 @@
 // Reading a file for C libraries through Foundation rather than by path (Linux, Windows): miniz and PDFium open paths
 // with fopen and CreateFileA, which on Windows read the ANSI code page, so a Bengali or Arabic file name wouldn't open.
 // They read through `read(at:into:count:)` instead, a block at a time.
-#if !canImport(PDFKit)
 import Foundation
 
 final class FileReader {
@@ -30,4 +29,3 @@ final class FileReader {
         Unmanaged<FileReader>.fromOpaque(opaque!).takeUnretainedValue()
     }
 }
-#endif

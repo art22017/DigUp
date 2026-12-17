@@ -1,57 +1,40 @@
-#if canImport(CryptoKit)
-import CryptoKit
-#endif
 import Foundation
 
-/// The EmbeddingGemma 2 files the app runs: ggml-org's Q8_0 GGUF conversion at one pinned revision of the repo (made
-/// from google/embeddinggemma-2 at 914f7f8, the weights the mlx-vlm reference runs). Never the F16 files: the model's
-/// activations overflow float16.
-///
-/// The app downloads them on first launch (`ModelDownload`) and the helper loads them (`LlamaModels`); this is what
-/// both agree on.
 public enum ModelFiles {
-    public static let repository = "ggml-org/embeddinggemma-2-GGUF"
-    public static let revision = "bfcd298762cc34d0357ece5ebdd31791a3a374d8"
-
+    public static let revision = "1e53edbfc9581825c13a0e057e098418dbab5196"
     public struct File: Sendable, Equatable {
         public let name: String
         public let bytes: Int64
         public let sha256: String
-
-        /// Hugging Face's address for this file at the pinned revision (it redirects to a CDN that takes HTTP ranges).
-        public var url: URL {
-            URL(string: "https://huggingface.co/\(ModelFiles.repository)/resolve/\(ModelFiles.revision)/\(name)")!
-        }
+        public let url: URL
     }
-
-    /// The text model (310 MB): all that queries need.
-    public static let text = File(name: "embeddinggemma-2-Q8_0.gguf", bytes: 309_855_456,
-                                  sha256: "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135")
-    /// The image and audio encoders (555 MB).
-    public static let media = File(name: "mmproj-embeddinggemma-2-Q8_0.gguf", bytes: 554_821_024,
-                                   sha256: "c4a8a52691ecef40618438928bdf9e68379b854e24166f292592353db0aab64f")
-    /// In download order.
-    public static let all = [text, media]
+    public static let all = [
+        File(name: "model.onnx_data", bytes: 273296384, sha256: "5fa7999279f92b8e97dd74dee5478b58b58c2c28bfdcfd343c7e4e4cb4103dd7",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-text-int8-cw-onnx/resolve/1e53edbfc9581825c13a0e057e098418dbab5196/onnx/model.onnx_data")!),
+        File(name: "model_audio_250.onnx", bytes: 713476, sha256: "fe1196496d5e8db24d2621a2fdd090856a19984398e2d032ec46a38e2c6effb6",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-text-int8-cw-onnx/resolve/1e53edbfc9581825c13a0e057e098418dbab5196/onnx/model_audio_250.onnx")!),
+        File(name: "model_image_70.onnx", bytes: 713473, sha256: "ace0ab08bc0a520a470999f1a2afee21e04e4661133d74554337f97737d6d1af",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-text-int8-cw-onnx/resolve/1e53edbfc9581825c13a0e057e098418dbab5196/onnx/model_image_70.onnx")!),
+        File(name: "model_text_d256.onnx", bytes: 713467, sha256: "65e91c59827cfa791f090dab4b9091ff5a37e5393adb1fd77d6289ef89985049",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-text-int8-cw-onnx/resolve/1e53edbfc9581825c13a0e057e098418dbab5196/onnx/model_text_d256.onnx")!),
+        File(name: "model_text_q32.onnx", bytes: 713465, sha256: "8ecbd32473fce1d7805ab4ef8ab9be69d12b3b95639231001cd30054096245bc",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-text-int8-cw-onnx/resolve/1e53edbfc9581825c13a0e057e098418dbab5196/onnx/model_text_q32.onnx")!),
+        File(name: "tokenizer.json", bytes: 32170510, sha256: "4d777ef5bdc1aa36227abdfb77c3e49e7b9c892d16e1b6bda41c393504828be4",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-text-int8-cw-onnx/resolve/1e53edbfc9581825c13a0e057e098418dbab5196/tokenizer.json")!),
+        File(name: "vision_encoder.onnx_data", bytes: 671026176, sha256: "ca8d28c99feb8129618f141978a27adae25090e0dadb68a30c235e191c01e37e",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-vision-static-onnx/resolve/16414206c27ee4bc435a7c03467155063fee1d9f/onnx/vision_encoder.onnx_data")!),
+        File(name: "vision_encoder_static_70.onnx", bytes: 121269, sha256: "6e346989829cb7623878d90f84820be5ec974be391ddf15a0de5782cc925e397",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-vision-static-onnx/resolve/16414206c27ee4bc435a7c03467155063fee1d9f/onnx/vision_encoder_static_70.onnx")!),
+        File(name: "audio_encoder_static_10s_int8.onnx", bytes: 240579, sha256: "859067ce6112f3c56240cfb7e6d2db6031954ae5f342a3d1869ea5a06bed1e03",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-audio-static-onnx/resolve/c6d60dee133087e72c58a9ac802ad7ef430e30cf/onnx/audio_encoder_static_10s_int8.onnx")!),
+        File(name: "audio_encoder_static_10s_int8.onnx_data", bytes: 295154176, sha256: "b70b84ac5b467e84e265cc44e0a117d623cdd7f6310e141aa580d03dcccd492e",
+             url: URL(string: "https://huggingface.co/arankays/embeddinggemma-2-audio-static-onnx/resolve/c6d60dee133087e72c58a9ac802ad7ef430e30cf/onnx/audio_encoder_static_10s_int8.onnx_data")!),
+    ]
     public static let totalBytes = all.reduce(0) { $0 + $1.bytes }
-
-    /// Where the app keeps them (`AppPaths`).
-    public static let installed = AppPaths.applicationSupport.appendingPathComponent("Models")
-
-    /// The pinned revision's folder in the Hugging Face cache (`hf download` puts the files there): `$HF_HUB_CACHE`,
-    /// `$HF_HOME/hub`, or `~/.cache/huggingface/hub`.
-    public static var huggingFaceSnapshot: URL {
-        let environment = ProcessInfo.processInfo.environment
-        let hub = environment["HF_HUB_CACHE"].map { URL(fileURLWithPath: $0) }
-            ?? environment["HF_HOME"].map { URL(fileURLWithPath: $0).appendingPathComponent("hub") }
-            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".cache/huggingface/hub")
-        return hub.appendingPathComponent("models--\(repository.replacingOccurrences(of: "/", with: "--"))/snapshots/\(revision)")
-    }
-
-    /// `file` in the Hugging Face cache, when it's there at the right size (its checksum is for the caller to check).
+    public static let installed = Bundle.main.bundleURL.appendingPathComponent("models")
     public static func cachedCopy(of file: File) -> URL? {
-        let url = huggingFaceSnapshot.appendingPathComponent(file.name).resolvingSymlinksInPath()
-        let size = (try? FileManager.default.attributesOfItem(atPath: url.path)[.size] as? NSNumber)?.int64Value
-        return size == file.bytes ? url : nil
+        let path = installed.appendingPathComponent(file.name)
+        return FileManager.default.fileExists(atPath: path.path) ? path : nil
     }
 
     /// The files that aren't in `folder` yet. Only verified files get their final name, so being there is enough.

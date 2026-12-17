@@ -1,7 +1,7 @@
-// DigUp's window on Windows and Linux (tried out on the Mac first), for the searches the panel is too small for: kind
+
 // filters with what the query found of each kind, the results as a grid of pictures (code as a list), the selected
 // one in a preview pane with why it matched, and a status bar with indexing. Before a search it shows the home:
-// examples to try, what's indexed, the shortcut. The Mac app's search window (Sources/DigUpApp/SearchWindow.swift) is
+
 // the reference; the helper (`digup search-service`) does the work, and results.js has what a result says.
 "use strict";
 
@@ -340,22 +340,14 @@ function codeRow(hit, weaker) {
 }
 
 /// A result's clicks: one selects it, two open it, the other button offers what to do with the file. The field keeps
-/// the keyboard (as on the Mac: ← → move the selection once you've picked a result).
+
 function wire(item, hit) {
-  // Dragged out of the window, the file goes along (to a file manager, a mail, a chat). On Linux, WebKit's own drag with
-  // the file's address: GTK starts it from the press, as Wayland wants (a drag started later is refused).
-  if (isLinux) {
-    item.draggable = true;
-    item.ondragstart = (event) => {
-      const address = "file://" + hit.path.split("/").map(encodeURIComponent).join("/");
-      event.dataTransfer.setData("text/uri-list", address);
-      event.dataTransfer.setData("text/plain", hit.path);
-      event.dataTransfer.effectAllowed = "copy";
-    };
-  }
+
+
+
   // Elsewhere: pressed and moved a little, the system's drag (which needs the button down).
   item.onmousedown = (event) => {
-    if (event.button !== 0 || isLinux) return;
+    if (event.button !== 0) return;
     event.preventDefault();
     const [x, y] = [event.clientX, event.clientY];
     const moved = (move) => {
@@ -488,12 +480,7 @@ function folderNames() {
   return names.length <= 3 ? new Intl.ListFormat("en", { type: "conjunction" }).format(names) : `${names.length} folders`;
 }
 
-/// "Ctrl+Shift+Space" as keys; a Mac's "⇧⌘Space" too.
-function keysOf(hotkey) {
-  if (hotkey.includes("+")) return hotkey.split("+").filter(Boolean);
-  const signs = [...hotkey.replace(/[^⌃⌥⇧⌘]/g, "")];
-  return [...signs, hotkey.replace(/[⌃⌥⇧⌘]/g, "")].filter(Boolean);
-}
+function keysOf(hotkey) { return hotkey.split("+").filter(Boolean); }
 
 function brandMark() {
   const mark = element("div", "mark");
@@ -622,7 +609,6 @@ function previewPicture(hit) {
   return box;
 }
 
-// MARK: The big preview (Space, as Quick Look on the Mac)
 
 const $big = element("div", "big");
 $big.hidden = true;
@@ -883,7 +869,6 @@ function renderStatus() {
   renderUpdate(app.update);
 }
 
-/// An update waiting (updates.rs), as on the Mac: a line on the right of the status bar, then its download.
 function renderUpdate(update) {
   const button = $("update");
   button.hidden = !update;
@@ -941,10 +926,6 @@ function showMainMenu() {
      null, folders],
     null,
     ["Settings…", () => invoke("open_settings").catch(failed), `${MOD},`],
-    state.app.update
-      ? [`Update to DigUp ${state.app.update.version}…`, () => invoke("offer_update").catch(failed), null,
-         state.app.update.state === "available"]
-      : ["Check for Updates…", () => invoke("check_for_updates").catch(failed)],
     null,
     ["Quit DigUp", () => invoke("quit_app").catch(failed)],
   ]);
@@ -995,7 +976,7 @@ function updatePreviewButton() {
 
 document.addEventListener("keydown", (event) => {
   if (state.composing || event.isComposing) return;   // an input method is composing: its keys
-  const modifier = isMac ? event.metaKey : event.ctrlKey;
+  const modifier = event.ctrlKey;
   const plain = !event.altKey && !event.shiftKey && !event.ctrlKey && !event.metaKey;
   if (!$menu.hidden && event.key === "Escape") {
     event.preventDefault();

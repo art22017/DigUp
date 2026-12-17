@@ -1,5 +1,4 @@
-/* The search panel. Sizes and wording follow the Mac app's panel (Sources/DigUpApp/SearchPanelView.swift); the colors
-   are DigUp's (moss and amber) over the system's light or dark. */
+
 
 :root {
   --amber: #f2a22a;
@@ -15,8 +14,7 @@
   --mark: rgba(242, 162, 42, 0.28);
   --link: #0a6fd8;
   --list-width: 330px;
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, Ubuntu, Cantarell,
-    "Noto Sans", sans-serif;
+  font-family: "Segoe UI Variable Text", "Segoe UI", sans-serif;
   font-size: 13px;
   color: var(--text);
 }
@@ -60,16 +58,6 @@ html, body {
   overflow: hidden;
 }
 
-/* Wayland: the window fills the screen and the panel sits where the Mac app puts it, centered a fifth of the way down,
-   with a shadow of its own (panel.js sets its height). */
-.fills-screen .panel {
-  position: absolute;
-  top: 20vh;
-  left: calc(50% - 390px);
-  width: 780px;
-  height: 56px;
-  box-shadow: 0 22px 56px rgba(0, 0, 0, 0.3), 0 3px 12px rgba(0, 0, 0, 0.16);
-}
 
 /* The field */
 
