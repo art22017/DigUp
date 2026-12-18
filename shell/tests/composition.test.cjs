@@ -68,6 +68,15 @@ for (const view of ['panel', 'window']) {
     assert.equal(f.query.value, 'とうきょう');
   });
 
+  test(`${view}: rapid typing queues only the final query`, () => {
+    const f = field(view);
+    for (const text of ['r', 're', 'red']) f.input(text);
+    assert.equal(f.requests.length, 0);
+    f.flush();
+    assert.deepEqual(f.requests.filter(r => r.meaning).map(r => r.q), ['red']);
+    assert.ok(f.requests.every(r => r.q === 'red' && r.op === 'search'));
+  });
+
   for (const finalInputFirst of [false, true]) {
     test(`${view}: committed text searches once (final input first: ${finalInputFirst})`, () => {
       const f = field(view);
@@ -78,7 +87,7 @@ for (const view of ['panel', 'window']) {
       f.event('compositionend');
       if (!finalInputFirst) f.event('input', { isComposing: false });
       f.flush();
-      assert.deepEqual(f.requests.filter(r => r.op === 'embed_ahead').map(r => r.q), ['東京']);
+      assert.deepEqual(f.requests.filter(r => r.op === 'embed_ahead').map(r => r.q), []);
       assert.deepEqual(f.requests.filter(r => r.op === 'search' && r.meaning).map(r => r.q), ['東京']);
     });
   }

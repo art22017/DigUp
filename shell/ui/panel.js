@@ -53,6 +53,7 @@ function queryChanged(event) {
   closeBig();
   const generation = ++state.generation;
   clearTimeout(state.timer);
+  clearTimeout(state.wordsTimer);
   state.navigated = false;
   state.error = null;
   const typed = $query.value.trim();
@@ -63,14 +64,15 @@ function queryChanged(event) {
     show({ hits: [], strong: 0 }, text, typed ? "codeHint" : "empty");
     return;
   }
-  // Words now. The last word is probably half-typed, so it matches as a prefix.
-  ask({ op: "search", q: text, code, meaning: false, prefix_last: true, limit: 40 })
-    .then((reply) => {
-      if (generation === state.generation && state.finalGeneration !== generation) show(reply, text, "words");
-    })
-    .catch((error) => { if (generation === state.generation) failed(error); });
-  // The meaning is embedded now, so its vector is ready when typing pauses: the pause is the whole wait.
-  ask({ op: "embed_ahead", q: text, code }).catch(() => {});
+  // Coalesce rapid typing before sending work to the serial search service.
+  state.wordsTimer = setTimeout(() => {
+    if (generation !== state.generation) return;
+    ask({ op: "search", q: text, code, meaning: false, prefix_last: true, limit: 40 })
+      .then((reply) => {
+        if (generation === state.generation && state.finalGeneration !== generation) show(reply, text, "words");
+      })
+      .catch((error) => { if (generation === state.generation) failed(error); });
+  }, 75);
   state.timer = setTimeout(() => {
     ask({ op: "search", q: text, code, meaning: true, limit: 40 })
       .then((reply) => {
@@ -425,6 +427,7 @@ $query.addEventListener("input", queryChanged);
 $query.addEventListener("compositionstart", () => {
   state.composing = true;
   clearTimeout(state.timer);
+  clearTimeout(state.wordsTimer);
   ++state.generation;   // replies for the previous query must not interrupt conversion
 });
 $query.addEventListener("compositionend", () => {

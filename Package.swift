@@ -2,10 +2,11 @@
 import PackageDescription
 
 let vendor = "\(Context.packageDirectory)/Vendor"
-let engineDependencies: [Target.Dependency] = ["CSQLite", "CStb", "CMiniz", "CPDFium"]
+let engineDependencies: [Target.Dependency] = ["CHalf", "CSQLite", "CStb", "CMiniz", "CPDFium"]
 let testDependencies: [Target.Dependency] = ["CMiniz"]   // the portable readers' tests write zips with it
 let engineLink: [LinkerSetting] = [.unsafeFlags(["-L\(vendor)/pdfium/lib"])]
 let portableTargets: [Target] = [
+    .target(name: "CHalf", cSettings: [.unsafeFlags(["-mf16c"])]),
     // SQLite with FTS5 (Windows has no system SQLite, Linux's may lack FTS5 or its headers).
     .target(name: "CSQLite", path: "Vendor/sqlite", cSettings: [
         .define("SQLITE_ENABLE_FTS5"), .define("SQLITE_THREADSAFE", to: "1"), .define("SQLITE_DQS", to: "0"),

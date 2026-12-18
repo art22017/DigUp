@@ -29,9 +29,7 @@ import Foundation
 ///   {"op":"status"}                           → {"encoder":"stopped|starting|ready|unavailable","vectors":n,"files":n,
 ///                                               "searchable":n,"pending":n,"unfinished":n,…}
 ///   {"op":"quit"}                             → {"ok":true}, then exit
-/// The encoder exits after `--encoder-idle` seconds without a query and the vectors are released (as in the app);
-/// keyword search keeps working and the next query brings both back. After twice that time the process itself exits
-/// (its memory back to the system; a shell starts it again on the next request).
+/// Keep the query graph resident by default. An explicit --encoder-idle opts into eviction.
 final class SearchService: @unchecked Sendable {   // its state is guarded by `lock`
     private let directory: URL
     private var store: IndexStore
@@ -83,7 +81,17 @@ final class SearchService: @unchecked Sendable {   // its state is guarded by `l
     }
 
     func serve() -> Int32 {
-        Thread.detachNewThread { [self] in idleWatch() }
+        if idleSeconds > 0 {
+            Thread.detachNewThread { [self] in idleWatch() }
+        } else {
+            // Warm once on launch. No periodic inference or idle polling.
+            Thread.detachNewThread { [self] in
+                lock.withLock {
+                    _ = runningEncoder()
+                    if !searcher.vectorsLoaded { try? searcher.reload() }
+                }
+            }
+        }
         while let line = readLine() {
             guard let data = line.data(using: .utf8),
                   let request = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { continue }
@@ -302,18 +310,19 @@ final class SearchService: @unchecked Sendable {   // its state is guarded by `l
 
     private func runningEncoder() -> (any Embedder)? {
         if let encoder { return encoder }
-        guard encoderState != "unavailable" else { return nil }
         encoderState = "starting"
         do {
             let started = Date()
             let worker = try makeEmbedder(textOnly: true, log: log, qos: .userInitiated)
+            // du_open is lazy. Run a real short prompt before announcing readiness.
+            _ = try worker.embedTexts([Prompts.query("warmup")])
             encoder = worker
             encoderState = "ready"
             write(["event": "encoder", "state": "ready", "seconds": (Date().timeIntervalSince(started) * 100).rounded() / 100,
                   "source": worker.info.vectorSource])
             return worker
         } catch {
-            encoderState = "unavailable"
+            encoderState = "stopped"
             write(["event": "encoder", "state": "unavailable", "error": String("\(error)".prefix(300))])
             return nil
         }
@@ -340,8 +349,7 @@ final class SearchService: @unchecked Sendable {   // its state is guarded by `l
                     // Events go straight to the file descriptor, so there's nothing to flush.
                     _exit(0)
                 }
-                // Release the query graph early while background indexing needs NPU queues.
-                if encoder != nil && idle > min(20, idleSeconds) {
+                if encoder != nil && idle > idleSeconds {
                     stopEncoder()
                     write(["event": "encoder", "state": "stopped", "reason": "idle"])
                 }
@@ -382,7 +390,7 @@ func searchService(_ args: Arguments) throws -> Int32 {
         types: IndexOptions.extensions((args.lists["--exclude-ext"] ?? []).joined(separator: ",")),
         codeRoots: (args.lists["--code-root"] ?? []).map { Arguments.folderURL($0).path },
         codeSkipped: (args.lists["--code-exclude"] ?? []).map { Arguments.folderURL($0).path },
-        idleSeconds: args.values["--encoder-idle"].flatMap(Double.init) ?? 300)
+        idleSeconds: args.values["--encoder-idle"].flatMap(Double.init) ?? 0)
     emit(["event": "ready", "index": args.indexFolder.path])
     return service.serve()
 }

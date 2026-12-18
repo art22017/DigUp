@@ -13,6 +13,10 @@ Launch DigUp NPU, select folders and choose a shortcut. The default is Ctrl+Shif
 - [Audio](https://huggingface.co/arankays/embeddinggemma-2-audio-static-onnx) takes 10-second windows with an 8-second hop. FFmpeg extracts the soundtrack separately from keyframes. Very short and silent audio may be skipped.
 - Device selection is explicit. The helper releases unused model families. If a Level Zero device reset or queue allocation failure persists after one retry, indexing drops the affected requests and retries pending work with a delay of up to 60 seconds. See %LOCALAPPDATA%\io.github.art22017.digupswiftnpu\logs\index.log for details. DIGUP_DEVICE=cpu is for manual diagnostics. DIGUP_CACHE and DIGUP_MODELS override paths for isolated tests.
 
+## Search latency
+
+The search helper loads the index vectors and runs one short text prompt on startup. It keeps both in RAM while the tray app is running. There is no periodic inference. A longer query can still load the 256-token graph on first use. For CLI diagnostics, pass a positive `--encoder-idle` in seconds to opt into unloading and eventual helper exit. The Windows x64 search kernel requires F16C and AVX (available on the targeted Core Ultra 5 125H).
+
 ## Initial indexing
 
 Settings → General → Use GPU and CPU for first indexing is enabled on a new install or the first upgrade from 0.7.0. It switches off after pending files, code and long document backfill are finished. Turn it off earlier for NPU-only inference or turn it back on for another large import. Search uses a separate NPU process throughout. Previously committed vectors stay in place.

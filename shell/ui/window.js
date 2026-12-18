@@ -5,7 +5,7 @@
 // the reference; the helper (`digup search-service`) does the work, and results.js has what a result says.
 "use strict";
 
-const TYPING_PAUSE = 120;   // ms after the last keystroke until the search runs (the query was embedded meanwhile)
+const TYPING_PAUSE = 120;   // ms after the last keystroke until the search runs (avoid queuing intermediate queries)
 const LIMIT = 120;
 const FILTERS = [
   { key: "screenshots", title: "Screenshots", kinds: ["screenshot"], icon: "screenshot" },
@@ -66,6 +66,7 @@ function run() {
   if (state.composing) return;
   const generation = ++state.generation;
   clearTimeout(state.timer);
+  clearTimeout(state.wordsTimer);
   state.navigated = false;
   state.error = null;
   const typed = state.query.trim();
@@ -78,7 +79,6 @@ function run() {
     render();
     return;
   }
-  ask({ op: "embed_ahead", q: text, code }).catch(() => {});
   // Results of an earlier query stay until these are in; with none to show, a spinner.
   renderBar();
   if (!state.hasResults) renderContent();
@@ -942,6 +942,7 @@ $query.addEventListener("input", queryChanged);
 $query.addEventListener("compositionstart", () => {
   state.composing = true;
   clearTimeout(state.timer);
+  clearTimeout(state.wordsTimer);
   ++state.generation;   // replies for the previous query must not interrupt conversion
 });
 $query.addEventListener("compositionend", () => {
